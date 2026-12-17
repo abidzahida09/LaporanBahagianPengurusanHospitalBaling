@@ -1,0 +1,526 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dashboard Pengurusan Bulanan | Bahagian Pengurusan Hospital Baling</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Lapisan latar untuk menu mudah alih -->
+    <div id="sidebarOverlay" class="sidebar-overlay" aria-hidden="true"></div>
+
+    <!-- Bar Sisi Navigasi -->
+    <aside id="sidebar" class="sidebar" aria-label="Navigasi Utama">
+      <div class="brand-header">
+        <div class="brand-crest" aria-hidden="true">
+          <svg viewBox="0 0 36 36" width="34" height="34" fill="none">
+            <rect width="36" height="36" rx="9" fill="#1D4ED8" stroke="#E0B341" stroke-width="1.5" />
+            <path d="M15 8h6v7h7v6h-7v7h-6v-7H8v-6h7V8z" fill="#F3D37A" />
+          </svg>
+        </div>
+        <div class="brand-text">
+          <span class="brand-title">Hospital Baling</span>
+          <span class="brand-sub">Bahagian Pengurusan (9 Unit)</span>
+        </div>
+        <button id="closeSidebarBtn" class="icon-btn mobile-only" aria-label="Tutup menu">&times;</button>
+      </div>
+
+      <!-- Kad Profil Peranan Semasa -->
+      <div class="role-card">
+        <div class="role-meta">
+          <span id="roleBadge" class="role-pill role-mgmt">Pengurusan Tertinggi</span>
+          <strong id="roleUserName" class="role-name">Pengarah / Timbalan Pengarah</strong>
+          <span id="roleUnitLabel" class="role-sub">Akses Pemantauan 9 Unit</span>
+        </div>
+        <button id="openLoginBtn" class="btn btn-outline btn-sm btn-full">
+          Tukar Peranan / Log Masuk
+        </button>
+      </div>
+
+      <!-- Menu Navigasi -->
+      <nav class="nav-menu">
+        <button class="nav-item active" data-view="overview">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="3" y="3" width="7" height="7" rx="1.5" />
+            <rect x="14" y="3" width="7" height="7" rx="1.5" />
+            <rect x="3" y="14" width="7" height="7" rx="1.5" />
+            <rect x="14" y="14" width="7" height="7" rx="1.5" />
+          </svg>
+          <span>Ringkasan Eksekutif</span>
+        </button>
+
+        <button id="navUpdateBtn" class="nav-item" data-view="update">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+            <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
+          </svg>
+          <span>Kemas Kini Data Unit</span>
+        </button>
+
+        <button class="nav-item" data-view="analytics">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M3 3v18h18" />
+            <path d="M7 15l4-4 4 3 5-7" />
+          </svg>
+          <span>Laporan &amp; Analisis Trend</span>
+        </button>
+
+        <button class="nav-item" data-view="settings">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+          </svg>
+          <span>Tetapan &amp; Akses Online</span>
+        </button>
+      </nav>
+
+      <!-- Status Sambungan Awan -->
+      <div class="sidebar-footer">
+        <div id="syncStatusBox" class="sync-box sync-local">
+          <span class="sync-dot"></span>
+          <div class="sync-info">
+            <strong id="syncModeLabel">Mod Setempat (Demo)</strong>
+            <span id="syncLastTime">Data disimpan dalam pelayar</span>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Kandungan Utama -->
+    <div class="main-area">
+      <!-- Kepala Surat Cetakan Rasmi (Hanya muncul apabila mencetak PDF) -->
+      <div class="print-letterhead">
+        <div class="print-lh-title">HOSPITAL BALING &bull; JABATAN KESIHATAN NEGERI KEDAH</div>
+        <div class="print-lh-sub">LAPORAN PRESTASI BULANAN BAHAGIAN PENGURUSAN (9 UNIT)</div>
+        <div id="printPeriodMeta" class="print-lh-meta">Tempoh: Disember 2026</div>
+      </div>
+
+      <!-- Bar Atas Kawalan -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <button id="openSidebarBtn" class="icon-btn mobile-only" aria-label="Buka menu">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2">
+              <line x1="3" y1="6" x2="21" y2="6" />
+              <line x1="3" y1="12" x2="21" y2="12" />
+              <line x1="3" y1="18" x2="21" y2="18" />
+            </svg>
+          </button>
+          <div>
+            <h1 id="pageTitle" class="page-title">Ringkasan Eksekutif Pengurusan</h1>
+            <p id="pageSubtitle" class="page-subtitle">Pemantauan prestasi bulanan 9 unit Bahagian Pengurusan Hospital Baling</p>
+          </div>
+        </div>
+
+        <div class="topbar-controls">
+          <div class="period-picker">
+            <label for="monthSelect" class="sr-only">Bulan</label>
+            <select id="monthSelect" class="select-input"></select>
+            <label for="yearSelect" class="sr-only">Tahun</label>
+            <select id="yearSelect" class="select-input"></select>
+          </div>
+
+          <button id="syncNowBtn" class="btn btn-outline hidden" title="Segerakkan data dari Supabase">
+            Segerak Online
+          </button>
+          <button id="exportCsvBtn" class="btn btn-outline">
+            Eksport CSV
+          </button>
+          <button id="printReportBtn" class="btn btn-primary">
+            Cetak / PDF
+          </button>
+        </div>
+      </header>
+
+      <!-- Ruang Paparan Dinamik -->
+      <main class="content-wrap">
+        <!-- ================= PAPARAN 1: RINGKASAN EKSEKUTIF ================= -->
+        <section id="view-overview" class="view-section active">
+          <!-- Kad Metrik Ringkas -->
+          <div class="kpi-summary-grid">
+            <div class="stat-card">
+              <div class="stat-label">Pematuhan Penghantaran</div>
+              <div class="stat-value" id="statSubmitted">0 / 9</div>
+              <div class="stat-foot" id="statSubmittedSub">Unit telah menghantar laporan</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-label">Purata Skor KPI Bahagian</div>
+              <div class="stat-value" id="statAvgScore">0.0%</div>
+              <div class="stat-foot" id="statAvgSub">Sasaran minimum bahagian: 85.0%</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-label">Unit Melepasi Sasaran (&ge;85%)</div>
+              <div class="stat-value" id="statAboveTarget">0 Unit</div>
+              <div class="stat-foot" id="statApprovedSub">0 unit disahkan pengurusan</div>
+            </div>
+            <div class="stat-card stat-card-alert">
+              <div class="stat-label">Isu Kritikal / Belum Hantar</div>
+              <div class="stat-value" id="statAlerts">0</div>
+              <div class="stat-foot" id="statAlertsSub">Memerlukan tindakan / susulan</div>
+            </div>
+          </div>
+
+          <!-- Baris Carta Analisis -->
+          <div class="charts-grid">
+            <div class="panel-card">
+              <div class="panel-head">
+                <div>
+                  <h2>Perbandingan Pencapaian KPI 9 Unit</h2>
+                  <p class="panel-desc">Klik mana-mana bar unit untuk menyemak laporan terperinci bulan dipilih</p>
+                </div>
+                <span id="overviewPeriodBadge" class="period-pill">Disember 2026</span>
+              </div>
+              <div id="unitBarChart" class="chart-container"></div>
+            </div>
+
+            <div class="panel-card">
+              <div class="panel-head">
+                <div>
+                  <h2>Status Laporan Bulanan</h2>
+                  <p class="panel-desc">Pecahan pengesahan dan penghantaran 9 unit</p>
+                </div>
+              </div>
+              <div id="statusDonutChart" class="chart-container"></div>
+              <div class="critical-box" id="criticalIssuesBox">
+                <h3>Makluman &amp; Isu Kritikal Pengurusan</h3>
+                <div id="criticalIssuesList" class="critical-list"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Grid Penjejak 9 Unit -->
+          <div class="panel-card">
+            <div class="panel-head">
+              <div>
+                <h2>Status Terkini Kesemua 9 Unit Bahagian Pengurusan</h2>
+                <p class="panel-desc">Rujukan pantas Pengurusan Tertinggi dan akses terus kemas kini Ketua Unit</p>
+              </div>
+              <div class="filter-pills" id="statusFilterPills">
+                <button class="pill active" data-filter="all">Semua (9)</button>
+                <button class="pill" data-filter="submitted">Lengkap</button>
+                <button class="pill" data-filter="draft">Draf</button>
+                <button class="pill" data-filter="pending">Belum Hantar</button>
+              </div>
+            </div>
+            <div id="unitsTrackerGrid" class="units-grid"></div>
+          </div>
+        </section>
+
+        <!-- ================= PAPARAN 2: KEMAS KINI DATA UNIT ================= -->
+        <section id="view-update" class="view-section">
+          <div class="panel-card">
+            <div class="panel-head">
+              <div>
+                <h2>Borang Kemas Kini Data Bulanan Unit</h2>
+                <p id="updateAccessNotice" class="panel-desc">
+                  Ketua Unit boleh mengemaskini pencapaian KPI, isu semasa dan pelan tindakan bagi bulan dipilih.
+                </p>
+              </div>
+              <div class="form-head-actions">
+                <button id="copyPrevMonthBtn" type="button" class="btn btn-outline btn-sm">
+                  Salin Data Bulan Lepas
+                </button>
+              </div>
+            </div>
+
+            <form id="unitReportForm" class="report-form">
+              <div class="form-row-2">
+                <div class="form-group">
+                  <label for="formUnitSelect">Unit Bahagian Pengurusan</label>
+                  <select id="formUnitSelect" class="form-control"></select>
+                </div>
+                <div class="form-group">
+                  <label for="formPeriodDisplay">Tempoh Pelaporan</label>
+                  <input id="formPeriodDisplay" type="text" class="form-control" readonly />
+                </div>
+              </div>
+
+              <div id="unitHeadBanner" class="unit-banner"></div>
+
+              <!-- Muat Naik & Analisa Fail Laporan -->
+              <div class="form-section-box upload-section-box">
+                <div class="section-box-head">
+                  <div>
+                    <h3>0. Muat Naik &amp; Analisa Fail Laporan Bulanan (Pilihan / Pantas)</h3>
+                    <p class="panel-desc">Muat naik fail Excel (.xlsx), CSV, TXT, JSON atau lampiran PDF/Word — sistem akan menganalisa angka KPI dan menjana ringkasan visual secara automatik.</p>
+                  </div>
+                  <button type="button" id="downloadTemplateCsvBtn" class="btn btn-outline btn-sm">
+                    Muat Turun Templat CSV Unit
+                  </button>
+                </div>
+
+                <label id="fileDropZone" class="upload-dropzone" for="reportFileInput">
+                  <input id="reportFileInput" type="file" accept=".csv,.tsv,.xlsx,.xls,.txt,.md,.json,.pdf,.doc,.docx,.png,.jpg,.jpeg" hidden />
+                  <div class="upload-drop-icon" aria-hidden="true">&#8682;</div>
+                  <div>
+                    <strong>Klik untuk pilih fail atau seret fail laporan ke sini</strong>
+                    <span>Menyokong CSV, Excel (.xlsx/.xls), TXT, JSON serta lampiran PDF / Word</span>
+                  </div>
+                </label>
+
+                <div id="fileAnalysisPreview" class="file-analysis-card hidden"></div>
+              </div>
+
+              <!-- Senarai KPI Khusus Unit -->
+              <div class="form-section-box">
+                <div class="section-box-head">
+                  <h3>1. Petunjuk Prestasi Utama (KPI) Unit</h3>
+                  <div class="score-preview-badge">
+                    Skor Anggaran: <strong id="liveCalculatedScore">0.0%</strong>
+                  </div>
+                </div>
+                <div id="dynamicKpiFields" class="kpi-input-grid"></div>
+              </div>
+
+              <!-- Metrik Tambahan Pilihan -->
+              <div class="form-section-box">
+                <div class="section-box-head">
+                  <h3>2. Data / Metrik Tambahan Bulan Semasa (Pilihan)</h3>
+                  <button type="button" id="addCustomMetricBtn" class="btn btn-outline btn-sm">
+                    + Tambah Metrik
+                  </button>
+                </div>
+                <div id="customMetricsList" class="custom-metrics-list"></div>
+              </div>
+
+              <!-- Naratif & Isu -->
+              <div class="form-section-box">
+                <h3>3. Ringkasan Eksekutif &amp; Isu Untuk Perhatian Pengurusan</h3>
+                <div class="form-group">
+                  <label for="inputSummary">Ringkasan Aktiviti &amp; Pencapaian Utama Bulan Ini <span class="req">*</span></label>
+                  <textarea id="inputSummary" rows="3" class="form-control" placeholder="Nyatakan pencapaian utama, program atau projek yang diselesaikan bulan ini..." required></textarea>
+                </div>
+
+                <div class="form-row-2">
+                  <div class="form-group">
+                    <label for="inputIssues">Isu, Cabaran &amp; Risiko Semasa</label>
+                    <textarea id="inputIssues" rows="3" class="form-control" placeholder="Nyatakan kekangan operasi, kelewatan atau perkara yang memerlukan sokongan..."></textarea>
+                  </div>
+                  <div class="form-group">
+                    <label for="inputNextPlan">Pelan Tindakan / Sasaran Bulan Hadapan</label>
+                    <textarea id="inputNextPlan" rows="3" class="form-control" placeholder="Senaraikan tindakan susulan atau sasaran bulan berikutnya..."></textarea>
+                  </div>
+                </div>
+
+                <div class="form-row-2">
+                  <div class="form-group">
+                    <label for="inputDocLink">Pautan Dokumen Sokongan / Lampiran (Pilihan)</label>
+                    <input id="inputDocLink" type="url" class="form-control" placeholder="https://drive.google.com/... atau pautan laporan PDF" />
+                  </div>
+                  <div class="form-group checkbox-group">
+                    <label class="checkbox-card">
+                      <input id="inputCriticalFlag" type="checkbox" />
+                      <div>
+                        <strong>Tanda Sebagai Isu Kritikal / Segera</strong>
+                        <span>Paparkan amaran khas pada papan pemuka Pengurusan Tertinggi.</span>
+                      </div>
+                    </label>
+                  </div>
+                </div>
+              </div>
+
+              <div class="form-actions">
+                <div class="form-audit-text" id="formAuditMeta">Belum pernah disimpan untuk bulan ini.</div>
+                <div class="btn-group">
+                  <button type="button" id="saveDraftBtn" class="btn btn-outline">Simpan sebagai Draf</button>
+                  <button type="submit" id="submitReportBtn" class="btn btn-primary">Hantar &amp; Kemas Kini Laporan</button>
+                </div>
+              </div>
+            </form>
+          </div>
+        </section>
+
+        <!-- ================= PAPARAN 3: LAPORAN & ANALISIS TREND ================= -->
+        <section id="view-analytics" class="view-section">
+          <div class="panel-card">
+            <div class="panel-head">
+              <div>
+                <h2>Analisis Trend Tahunan (<span id="trendYearLabel">2026</span>)</h2>
+                <p class="panel-desc">Pencapaian bulanan dari Januari hingga Disember mengikut unit atau keseluruhan bahagian</p>
+              </div>
+              <div class="trend-filter">
+                <label for="trendUnitSelect" class="sr-only">Pilih Unit Trend</label>
+                <select id="trendUnitSelect" class="select-input"></select>
+              </div>
+            </div>
+            <div id="trendLineChart" class="chart-container"></div>
+          </div>
+
+          <div class="panel-card">
+            <div class="panel-head">
+              <div>
+                <h2>Jadual Induk Prestasi Bulanan 9 Unit</h2>
+                <p class="panel-desc">Ringkasan rasmi untuk pembentangan Mesyuarat Pengurusan Hospital Baling</p>
+              </div>
+            </div>
+            <div class="table-responsive">
+              <table class="data-table" id="analyticsTable">
+                <thead>
+                  <tr>
+                    <th>Unit</th>
+                    <th>Ketua Unit</th>
+                    <th>Status</th>
+                    <th>Skor KPI</th>
+                    <th>Ringkasan Utama &amp; Isu</th>
+                    <th>Kemas Kini</th>
+                    <th class="no-print">Tindakan</th>
+                  </tr>
+                </thead>
+                <tbody id="analyticsTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================= PAPARAN 4: TETAPAN & AKSES ONLINE ================= -->
+        <section id="view-settings" class="view-section">
+          <div class="settings-grid">
+            <!-- Tetapan Pangkalan Data Online Supabase -->
+            <div class="panel-card">
+              <div class="panel-head">
+                <div>
+                  <h2>Sambungan Online (Pangkalan Data Awan Supabase)</h2>
+                  <p class="panel-desc">
+                    Aktifkan sambungan Supabase supaya kesemua 9 Ketua Unit dan Pengurusan Tertinggi boleh mengemaskini dan melihat data yang sama secara langsung dari mana-mana peranti.
+                  </p>
+                </div>
+              </div>
+
+              <form id="cloudConfigForm" class="stack-form">
+                <div class="form-group">
+                  <label for="supabaseUrlInput">Supabase Project URL</label>
+                  <input id="supabaseUrlInput" type="url" class="form-control" placeholder="https://xxxxxxxxxxxx.supabase.co" />
+                </div>
+                <div class="form-group">
+                  <label for="supabaseKeyInput">Supabase Anon / Public Key</label>
+                  <input id="supabaseKeyInput" type="password" class="form-control" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6..." />
+                </div>
+                <div class="btn-group wrap">
+                  <button type="button" id="testCloudBtn" class="btn btn-outline">Uji &amp; Sambung</button>
+                  <button type="button" id="pushSeedCloudBtn" class="btn btn-primary">Muat Naik Data Semasa ke Awan</button>
+                  <button type="button" id="disconnectCloudBtn" class="btn btn-danger-outline">Guna Mod Setempat Sahaja</button>
+                </div>
+                <p class="help-note">
+                  Nota persediaan: Jalankan skrip <code>supabase-schema.sql</code> di dalam SQL Editor projek Supabase anda sebelum menyambung. Rujuk fail <code>PANDUAN_ONLINE.md</code> untuk panduan penuh.
+                </p>
+              </form>
+            </div>
+
+            <!-- Sandaran & Kawalan Data -->
+            <div class="panel-card">
+              <div class="panel-head">
+                <div>
+                  <h2>Sandaran Data &amp; Penyelenggaraan</h2>
+                  <p class="panel-desc">Muat turun salinan penuh data dashboard atau muat naik fail sandaran JSON</p>
+                </div>
+              </div>
+              <div class="stack-form">
+                <div class="btn-group wrap">
+                  <button type="button" id="exportBackupBtn" class="btn btn-outline">Muat Turun Sandaran (.JSON)</button>
+                  <label class="btn btn-outline file-btn">
+                    Pulihkan Sandaran (.JSON)
+                    <input id="importBackupInput" type="file" accept=".json" hidden />
+                  </label>
+                </div>
+                <hr class="divider" />
+                <div>
+                  <h3 class="sub-h3">Kod PIN Pengurusan Tertinggi</h3>
+                  <div class="inline-pin-row">
+                    <input id="mgmtPinInput" type="text" maxlength="10" class="form-control" placeholder="PIN Pengurusan (cth: 9999)" />
+                    <button type="button" id="saveMgmtPinBtn" class="btn btn-primary">Simpan PIN</button>
+                  </div>
+                </div>
+                <hr class="divider" />
+                <div>
+                  <h3 class="sub-h3">Tetap Semula Data Contoh</h3>
+                  <p class="panel-desc">Memulihkan semua data demo Oktober–Disember 2026 seperti asal.</p>
+                  <button type="button" id="resetDemoBtn" class="btn btn-danger-outline">Tetap Semula Data Demo</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Direktori Ketua Unit & PIN -->
+          <div class="panel-card">
+            <div class="panel-head">
+              <div>
+                <h2>Direktori 9 Unit &amp; Kod PIN Ketua Unit</h2>
+                <p class="panel-desc">Kemas kini nama Ketua Unit dan kod PIN akses bagi setiap unit Bahagian Pengurusan</p>
+              </div>
+              <button type="button" id="saveDirectoryBtn" class="btn btn-primary">Simpan Direktori Unit</button>
+            </div>
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Kod</th>
+                    <th>Nama Unit</th>
+                    <th>Nama Ketua Unit</th>
+                    <th>Kod PIN Akses</th>
+                  </tr>
+                </thead>
+                <tbody id="directoryTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- ================= MODAL 1: LOG MASUK / TUKAR PERANAN ================= -->
+  <div id="loginModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="loginModalTitle">
+    <div class="modal-card modal-sm">
+      <div class="modal-head">
+        <h2 id="loginModalTitle">Log Masuk Pengguna Dashboard</h2>
+        <button type="button" class="icon-btn" data-close-modal="loginModal">&times;</button>
+      </div>
+      <form id="loginForm" class="modal-body stack-form">
+        <div class="form-group">
+          <label for="loginRoleSelect">Pilih Peranan / Unit</label>
+          <select id="loginRoleSelect" class="form-control"></select>
+        </div>
+        <div class="form-group">
+          <label for="loginPinInput">Kod PIN Akses</label>
+          <input id="loginPinInput" type="password" class="form-control" placeholder="Masukkan kod PIN" autocomplete="off" required />
+        </div>
+        <div id="loginPinHint" class="pin-hint-box"></div>
+        <div id="loginErrorMsg" class="error-banner hidden"></div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-outline" data-close-modal="loginModal">Batal</button>
+          <button type="submit" class="btn btn-primary">Masuk Sekarang</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ================= MODAL 2: SEMAKAN TERPERINCI LAPORAN UNIT ================= -->
+  <div id="detailModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="detailModalTitle">
+    <div class="modal-card modal-lg">
+      <div class="modal-head">
+        <div>
+          <span id="detailModalCode" class="unit-code-chip">KEW</span>
+          <h2 id="detailModalTitle">Laporan Unit</h2>
+          <p id="detailModalMeta" class="panel-desc"></p>
+        </div>
+        <button type="button" class="icon-btn" data-close-modal="detailModal">&times;</button>
+      </div>
+      <div id="detailModalBody" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Toast Pemberitahuan -->
+  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
+  <script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script defer src="js/data.js"></script>
+  <script defer src="js/storage.js"></script>
+  <script defer src="js/charts.js"></script>
+  <script defer src="js/analyzer.js"></script>
+  <script defer src="js/app.js"></script>
+</body>
+</html>
