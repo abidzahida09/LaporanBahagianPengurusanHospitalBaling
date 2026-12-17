@@ -146,14 +146,14 @@
       if (kpiWords.some((kw) => lower.includes(kw))) {
         return kpi;
       }
-      // Padanan kata kunci langsung daripada label KPI
+      // Padanan kata kunci langsung daripada label KPI (termasuk KPI yang ditambah Ketua Unit)
       const tokens = kpi.label
         .toLowerCase()
         .replace(/[^a-z0-9\s]/g, " ")
         .split(/\s+/)
         .filter((w) => w.length >= 4);
       const hits = tokens.filter((t) => lower.includes(t));
-      if (hits.length >= 2) return kpi;
+      if (hits.length >= 2 || (tokens.length === 1 && hits.length === 1)) return kpi;
     }
     return null;
   }

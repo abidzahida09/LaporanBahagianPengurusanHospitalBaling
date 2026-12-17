@@ -5,19 +5,23 @@
     HOSPITAL_INFO,
     MONTHS_MS,
     STATUS_META,
+    KPI_DATA_TYPES,
     calculateUnitScore,
   } = HB.Data;
 
   const {
     reportKey,
+    hashPassword,
     loadLocalState,
     saveReportsLocal,
     saveUnitsLocal,
-    saveMgmtLocal,
+    saveUsersLocal,
     saveCloudConfig,
     saveSession,
-    resetDemoData,
+    clearAllLocalReports,
     testSupabaseConnection,
+    fetchUsersFromCloud,
+    upsertUserToCloud,
     fetchReportsFromCloud,
     upsertReportToCloud,
     pushAllReportsToCloud,
@@ -47,11 +51,11 @@ const initial = loadLocalState();
 const state = {
   reports: initial.reports,
   units: initial.units,
-  mgmt: initial.mgmt,
+  users: initial.users,
   cloud: initial.cloud,
   session: initial.session,
   selectedYear: HOSPITAL_INFO.defaultYear,
-  selectedMonth: 12, // Disember 2026 lalai
+  selectedMonth: new Date().getMonth() + 1,
   activeView: "overview",
   statusFilter: "all",
   editingUnitId: initial.session.role === "unit" && initial.session.unitId
@@ -60,6 +64,8 @@ const state = {
   trendUnitId: "all",
   customMetrics: [],
   currentFileAnalysis: null,
+  draftKpis: [],
+  kpiManagerOpen: false,
 };
 
 const VIEW_TITLES = {
@@ -103,7 +109,10 @@ function formatKpiValue(kpi, val) {
   if (kpi.type === "percent") {
     return `${num.toFixed(1)}%`;
   }
-  return `${num.toLocaleString("ms-MY")} ${kpi.unit}`;
+  if (kpi.type === "count") {
+    return `${Math.round(num).toLocaleString("ms-MY")} ${kpi.unit || ""}`.trim();
+  }
+  return `${num.toLocaleString("ms-MY", { maximumFractionDigits: 2 })} ${kpi.unit || ""}`.trim();
 }
 
 function formatDateTime(iso) {
@@ -156,14 +165,14 @@ function init() {
   bindTopbarControls();
   bindFormEvents();
   bindModalEvents();
+  bindAuthEvents();
   bindSettingsEvents();
 
-  renderAll();
-
-  // Jika mod online Supabase telah diaktifkan sebelum ini, cuba segerak automatik
   if (state.cloud.enabled && state.cloud.url && state.cloud.anonKey) {
     syncCloudData({ silent: true });
   }
+
+  applyAuthGateState();
 }
 
 function populatePeriodSelectors() {
@@ -271,37 +280,31 @@ function renderSidebarMeta() {
 
   const navUpdateBtn = document.getElementById("navUpdateBtn");
 
-  if (state.session.role === "management") {
+  if (!state.session.authenticated) {
+    badge.textContent = "Belum Log Masuk";
+    badge.className = "role-pill role-unit";
+    userName.textContent = "Sila Log Masuk";
+    unitLabel.textContent = "-";
+    if (navUpdateBtn) navUpdateBtn.classList.add("hidden");
+  } else if (state.session.role === "management") {
     badge.textContent = "Pengurusan Tertinggi";
     badge.className = "role-pill role-mgmt";
-    userName.textContent = state.mgmt.roleTitle;
+    userName.textContent = state.session.fullName || "Pengurusan Tertinggi";
     unitLabel.textContent = "Mod Lihat Sahaja • Rujukan 9 Unit";
     if (navUpdateBtn) navUpdateBtn.classList.add("hidden");
   } else {
     const unit = getUnitById(state.session.unitId);
     badge.textContent = `Ketua Unit (${unit.code})`;
     badge.className = "role-pill role-unit";
-    userName.textContent = unit.headName;
+    userName.textContent = state.session.fullName || unit.headName;
     unitLabel.textContent = `Lihat & Sunting • Unit ${unit.name}`;
     if (navUpdateBtn) navUpdateBtn.classList.remove("hidden");
   }
 
-  const syncBox = document.getElementById("syncStatusBox");
-  const syncMode = document.getElementById("syncModeLabel");
-  const syncTime = document.getElementById("syncLastTime");
   const syncBtn = document.getElementById("syncNowBtn");
-
   if (state.cloud.enabled && state.cloud.url) {
-    syncBox.className = "sync-box sync-online";
-    syncMode.textContent = "Online: Supabase Aktif";
-    syncTime.textContent = state.cloud.lastSyncedAt
-      ? `Segerak: ${formatDateTime(state.cloud.lastSyncedAt)}`
-      : "Disambung ke awan";
     syncBtn.classList.remove("hidden");
   } else {
-    syncBox.className = "sync-box sync-local";
-    syncMode.textContent = "Mod Setempat (Demo)";
-    syncTime.textContent = "Simpanan pelayar • Sedia ke awan";
     syncBtn.classList.add("hidden");
   }
 }
@@ -327,6 +330,7 @@ function renderOverview() {
   let scoredCount = 0;
   let aboveTarget = 0;
   const criticalItems = [];
+  const criticalOnlyList = [];
   const barItems = [];
 
   for (const unit of state.units) {
@@ -341,17 +345,24 @@ function renderOverview() {
       if (score >= 85) aboveTarget += 1;
     }
 
-    if (status === "pending") {
+    if (rep?.criticalFlag) {
+      const issueDetail = rep.issues?.trim() || "Isu kritikal ditandakan untuk perhatian segera Pengurusan Tertinggi.";
+      criticalItems.push({
+        unit,
+        type: "critical",
+        text: issueDetail,
+      });
+      criticalOnlyList.push({
+        unit,
+        rep,
+        status,
+        issueText: issueDetail,
+      });
+    } else if (status === "pending") {
       criticalItems.push({
         unit,
         type: "pending",
         text: "Laporan bulan ini belum dikemaskini oleh Ketua Unit.",
-      });
-    } else if (rep?.criticalFlag) {
-      criticalItems.push({
-        unit,
-        type: "critical",
-        text: rep.issues || "Isu kritikal ditandakan untuk perhatian segera Pengurusan Tertinggi.",
       });
     }
 
@@ -360,6 +371,59 @@ function renderOverview() {
       name: unit.name,
       score,
       status,
+    });
+  }
+
+  // Senarai Isu Kritikal di bahagian ATAS SEKALI Ringkasan Eksekutif
+  const periodLabel = `${MONTHS_MS[state.selectedMonth - 1]} ${state.selectedYear}`;
+  document.getElementById("topCriticalPeriod").textContent = periodLabel;
+  document.getElementById("topCriticalCountBadge").textContent = `${criticalOnlyList.length} Isu Kritikal`;
+  const topCriticalPanel = document.getElementById("topCriticalPanel");
+  const topCriticalListEl = document.getElementById("topCriticalIssuesList");
+
+  if (criticalOnlyList.length === 0) {
+    topCriticalPanel.classList.add("no-critical");
+    topCriticalListEl.innerHTML = `
+      <div class="top-critical-empty">
+        Tiada isu kritikal ditandakan oleh mana-mana Ketua Unit bagi ${esc(periodLabel)}.
+        ${counts.pending > 0 ? `(${counts.pending} unit masih belum menghantar laporan bulanan.)` : ""}
+      </div>
+    `;
+  } else {
+    topCriticalPanel.classList.remove("no-critical");
+    topCriticalListEl.innerHTML = criticalOnlyList
+      .map(({ unit, rep, status, issueText }) => {
+        const meta = STATUS_META[status] || STATUS_META.pending;
+        return `
+          <article class="top-critical-card">
+            <div class="top-critical-card-head">
+              <div>
+                <div class="top-critical-unit">${esc(unit.code)} — Unit ${esc(unit.name)}</div>
+                <div class="top-critical-meta">Ketua Unit: ${esc(rep.updatedBy || unit.headName)} • ${formatDateTime(rep.updatedAt)}</div>
+              </div>
+              <span class="badge ${meta.badgeClass}">${meta.short}</span>
+            </div>
+            <div class="top-critical-body">
+              <strong>Isu Kritikal:</strong> ${esc(issueText)}
+            </div>
+            ${
+              rep.nextPlan
+                ? `<div class="top-critical-plan"><strong>Cadangan / Pelan Tindakan Unit:</strong> ${esc(rep.nextPlan)}</div>`
+                : ""
+            }
+            <div class="top-critical-foot">
+              <span class="unit-card-head">Skor Unit: <strong>${Number(rep.overallScore || 0).toFixed(1)}%</strong></span>
+              <button type="button" class="btn btn-outline btn-sm btn-top-critical-view" data-unit-id="${esc(unit.id)}">
+                Semak Laporan Penuh
+              </button>
+            </div>
+          </article>
+        `;
+      })
+      .join("");
+
+    topCriticalListEl.querySelectorAll(".btn-top-critical-view").forEach((btn) => {
+      btn.addEventListener("click", () => openDetailModal(btn.dataset.unitId));
     });
   }
 
@@ -425,7 +489,8 @@ function renderUnitsTracker() {
       const score = rep ? Number(rep.overallScore || 0) : 0;
       const editable = canEditUnit(unit.id);
 
-      const miniKpis = unit.kpis
+      const kpiSource = (rep?.kpisSnapshot && rep.kpisSnapshot.length > 0) ? rep.kpisSnapshot : unit.kpis;
+      const miniKpis = kpiSource
         .slice(0, 2)
         .map((k) => {
           const val = rep?.values?.[k.id];
@@ -516,10 +581,11 @@ function openDetailModal(unitId) {
   document.getElementById("detailModalTitle").textContent = `Unit ${unit.name}`;
   document.getElementById("detailModalMeta").textContent = `Ketua Unit: ${unit.headName} • Status: ${meta.label}`;
 
-  const kpiBoxes = unit.kpis
+  const kpisForModal = (rep?.kpisSnapshot && rep.kpisSnapshot.length > 0) ? rep.kpisSnapshot : unit.kpis;
+  const kpiBoxes = kpisForModal
     .map((k) => {
       const val = rep?.values?.[k.id];
-      const targetTxt = k.type === "currency" ? `RM ${k.target.toLocaleString("ms-MY")}` : `${k.target} ${k.unit}`;
+      const targetTxt = k.type === "currency" ? `RM ${Number(k.target || 0).toLocaleString("ms-MY")}` : `${k.target} ${k.unit}`;
       return `
         <div class="detail-kpi-box">
           <span>${esc(k.label)} (Sasaran: ${esc(targetTxt)})</span>
@@ -683,6 +749,75 @@ function bindFormEvents() {
     document.getElementById("inputDocLink").value = prevRep.docLink || "";
     updateLiveScorePreview();
     showToast(`Data ${MONTHS_MS[prevM - 1]} ${prevY} disalin. Sila kemaskini angka bulan semasa.`, "success");
+  });
+
+  document.getElementById("toggleKpiManagerBtn").addEventListener("click", () => {
+    const unit = getUnitById(state.editingUnitId);
+    state.kpiManagerOpen = !state.kpiManagerOpen;
+    if (state.kpiManagerOpen) {
+      state.draftKpis = JSON.parse(JSON.stringify(unit.kpis || []));
+      renderKpiManagerRows();
+    }
+    document.getElementById("kpiManagerPanel").classList.toggle("hidden", !state.kpiManagerOpen);
+  });
+
+  document.getElementById("cancelKpiManagerBtn").addEventListener("click", () => {
+    state.kpiManagerOpen = false;
+    document.getElementById("kpiManagerPanel").classList.add("hidden");
+  });
+
+  document.getElementById("addUnitKpiBtn").addEventListener("click", () => {
+    const unit = getUnitById(state.editingUnitId);
+    state.draftKpis.push({
+      id: `${unit.id}_kpi_${Date.now().toString(36)}`,
+      label: "",
+      type: "count",
+      unit: "bilangan",
+      target: 10,
+    });
+    renderKpiManagerRows();
+  });
+
+  document.getElementById("saveUnitKpisBtn").addEventListener("click", async () => {
+    const unit = getUnitById(state.editingUnitId);
+    if (!canEditUnit(unit.id)) {
+      showToast("Anda tidak mempunyai kebenaran mengemaskini KPI unit ini.", "error");
+      return;
+    }
+
+    const cleaned = state.draftKpis
+      .map((k, idx) => {
+        const type = KPI_DATA_TYPES[k.type] ? k.type : "count";
+        const defaultUnit = KPI_DATA_TYPES[type].defaultUnit;
+        return {
+          id: k.id || `${unit.id}_kpi_${idx + 1}`,
+          label: String(k.label || "").trim(),
+          type,
+          unit: String(k.unit || "").trim() || defaultUnit,
+          target: Math.max(0, Number(k.target) || 0),
+        };
+      })
+      .filter((k) => k.label !== "");
+
+    if (cleaned.length === 0) {
+      showToast("Sekurang-kurangnya 1 petunjuk prestasi (KPI) dengan nama yang sah diperlukan.", "error");
+      return;
+    }
+
+    // Simpan nilai input semasa sebelum merender semula medan
+    const currentInputValues = collectKpiInputs(unit);
+    unit.kpis = cleaned;
+    saveUnitsLocal(state.units);
+
+    if (state.cloud.enabled && state.cloud.url && state.cloud.anonKey) {
+      await upsertUnitConfigToCloud(state.cloud, unit).catch(() => {});
+    }
+
+    state.kpiManagerOpen = false;
+    document.getElementById("kpiManagerPanel").classList.add("hidden");
+    renderDynamicKpiFields(unit, currentInputValues);
+    renderOverview();
+    showToast(`Konfigurasi ${cleaned.length} petunjuk prestasi Unit ${unit.name} berjaya disimpan.`, "success");
   });
 
   document.getElementById("saveDraftBtn").addEventListener("click", async () => {
@@ -884,39 +1019,9 @@ function renderUpdateForm() {
   `;
 
   // Bina medan KPI khusus unit
-  const kpiContainer = document.getElementById("dynamicKpiFields");
-  kpiContainer.innerHTML = unit.kpis
-    .map((k) => {
-      const val = rep?.values?.[k.id] ?? "";
-      const targetStr = k.type === "currency" ? `RM ${k.target.toLocaleString("ms-MY")}` : `${k.target} ${k.unit}`;
-      return `
-        <div class="kpi-field-card">
-          <div class="kpi-field-head">
-            <label for="kpi-input-${esc(k.id)}">${esc(k.label)}</label>
-            <span class="kpi-target-tag">Sasaran: ${esc(targetStr)}</span>
-          </div>
-          <div class="kpi-input-wrap">
-            <input
-              id="kpi-input-${esc(k.id)}"
-              data-kpi-id="${esc(k.id)}"
-              type="number"
-              step="any"
-              min="0"
-              class="form-control kpi-number-input"
-              value="${esc(val)}"
-              placeholder="0"
-              required
-            />
-            <span class="kpi-unit-suffix">${esc(k.unit)}</span>
-          </div>
-        </div>
-      `;
-    })
-    .join("");
-
-  kpiContainer.querySelectorAll(".kpi-number-input").forEach((inp) => {
-    inp.addEventListener("input", updateLiveScorePreview);
-  });
+  state.kpiManagerOpen = false;
+  document.getElementById("kpiManagerPanel").classList.add("hidden");
+  renderDynamicKpiFields(unit, rep?.values || {});
 
   state.customMetrics = JSON.parse(JSON.stringify(rep?.customMetrics || []));
   renderCustomMetricsList();
@@ -937,6 +1042,129 @@ function renderUpdateForm() {
     : `Belum ada rekod untuk ${periodLabel}.`;
 
   updateLiveScorePreview();
+}
+
+function renderDynamicKpiFields(unit, valuesMap = {}) {
+  const kpiContainer = document.getElementById("dynamicKpiFields");
+  kpiContainer.innerHTML = (unit.kpis || [])
+    .map((k) => {
+      const val = valuesMap?.[k.id] ?? "";
+      const typeMeta = KPI_DATA_TYPES[k.type] || KPI_DATA_TYPES.decimal;
+      const targetStr =
+        k.type === "currency"
+          ? `RM ${Number(k.target || 0).toLocaleString("ms-MY")}`
+          : `${k.target} ${k.unit}`;
+      return `
+        <div class="kpi-field-card">
+          <div class="kpi-field-head">
+            <label for="kpi-input-${esc(k.id)}">
+              ${esc(k.label)}
+              <span class="kpi-type-tag">${esc(typeMeta.label)}</span>
+            </label>
+            <span class="kpi-target-tag">Sasaran: ${esc(targetStr)}</span>
+          </div>
+          <div class="kpi-input-wrap">
+            <input
+              id="kpi-input-${esc(k.id)}"
+              data-kpi-id="${esc(k.id)}"
+              type="number"
+              step="${esc(typeMeta.step)}"
+              min="0"
+              class="form-control kpi-number-input"
+              value="${esc(val)}"
+              placeholder="0"
+              required
+            />
+            <span class="kpi-unit-suffix">${esc(k.unit)}</span>
+          </div>
+        </div>
+      `;
+    })
+    .join("");
+
+  kpiContainer.querySelectorAll(".kpi-number-input").forEach((inp) => {
+    inp.addEventListener("input", updateLiveScorePreview);
+  });
+  updateLiveScorePreview();
+}
+
+function renderKpiManagerRows() {
+  const container = document.getElementById("kpiManagerRows");
+  const typeOptionsHtml = (selectedType) =>
+    Object.entries(KPI_DATA_TYPES)
+      .map(
+        ([key, meta]) =>
+          `<option value="${esc(key)}" ${key === selectedType ? "selected" : ""}>${esc(meta.label)}</option>`
+      )
+      .join("");
+
+  container.innerHTML = state.draftKpis
+    .map(
+      (k, idx) => `
+      <div class="kpi-manager-row" data-idx="${idx}">
+        <div class="form-group">
+          <label>Nama Petunjuk Prestasi (KPI)</label>
+          <input type="text" class="form-control km-kpi-label" placeholder="cth: Bilangan Aduan Selesai" value="${esc(k.label)}" />
+        </div>
+        <div class="form-group">
+          <label>Jenis Data</label>
+          <select class="form-control km-kpi-type">${typeOptionsHtml(k.type || "count")}</select>
+        </div>
+        <div class="form-group">
+          <label>Label Unit</label>
+          <input type="text" class="form-control km-kpi-unit" placeholder="cth: % / kes / RM" value="${esc(k.unit)}" />
+        </div>
+        <div class="form-group">
+          <label>Sasaran</label>
+          <input type="number" step="any" min="0" class="form-control km-kpi-target" value="${esc(k.target ?? 0)}" />
+        </div>
+        <button type="button" class="btn btn-danger-outline btn-sm km-kpi-delete">Padam</button>
+      </div>
+    `
+    )
+    .join("");
+
+  container.querySelectorAll(".kpi-manager-row").forEach((row) => {
+    const idx = Number(row.dataset.idx);
+    const labelInp = row.querySelector(".km-kpi-label");
+    const typeSel = row.querySelector(".km-kpi-type");
+    const unitInp = row.querySelector(".km-kpi-unit");
+    const targetInp = row.querySelector(".km-kpi-target");
+    const delBtn = row.querySelector(".km-kpi-delete");
+
+    labelInp.addEventListener("input", (e) => {
+      state.draftKpis[idx].label = e.target.value;
+    });
+
+    typeSel.addEventListener("change", (e) => {
+      const prevType = state.draftKpis[idx].type;
+      const newType = e.target.value;
+      state.draftKpis[idx].type = newType;
+      const prevDefault = KPI_DATA_TYPES[prevType]?.defaultUnit;
+      const nextDefault = KPI_DATA_TYPES[newType]?.defaultUnit || "";
+      if (!unitInp.value.trim() || unitInp.value.trim() === prevDefault || newType === "percent" || newType === "currency") {
+        unitInp.value = nextDefault;
+        state.draftKpis[idx].unit = nextDefault;
+      }
+    });
+
+    unitInp.addEventListener("input", (e) => {
+      state.draftKpis[idx].unit = e.target.value;
+    });
+
+    targetInp.addEventListener("input", (e) => {
+      state.draftKpis[idx].target = Number(e.target.value || 0);
+    });
+
+    delBtn.addEventListener("click", () => {
+      if (state.draftKpis.length <= 1) {
+        showToast("Setiap unit perlu mempunyai sekurang-kurangnya 1 petunjuk prestasi.", "info");
+        return;
+      }
+      state.draftKpis.splice(idx, 1);
+      renderKpiManagerRows();
+    });
+  });
 }
 
 function renderCustomMetricsList() {
@@ -1023,13 +1251,14 @@ async function handleReportFormSubmit(targetStatus) {
     values,
     customMetrics: cleanCustom,
     fileAnalysis: state.currentFileAnalysis,
+    kpisSnapshot: JSON.parse(JSON.stringify(unit.kpis || [])),
     summary,
     issues: document.getElementById("inputIssues").value.trim(),
     nextPlan: document.getElementById("inputNextPlan").value.trim(),
     docLink: document.getElementById("inputDocLink").value.trim(),
     criticalFlag: document.getElementById("inputCriticalFlag").checked,
     managementNote: existing?.managementNote || "",
-    updatedBy: unit.headName,
+    updatedBy: state.session.fullName || unit.headName,
     updatedAt: new Date().toISOString(),
   };
 
@@ -1224,33 +1453,22 @@ function bindSettingsEvents() {
     e.target.value = "";
   });
 
-  document.getElementById("saveMgmtPinBtn").addEventListener("click", () => {
-    const newPin = document.getElementById("mgmtPinInput").value.trim();
-    if (newPin.length < 4) {
-      showToast("Kod PIN mesti sekurang-kurangnya 4 aksara.", "error");
-      return;
-    }
-    state.mgmt.pin = newPin;
-    saveMgmtLocal(state.mgmt);
-    showToast("Kod PIN Pengurusan Tertinggi berjaya dikemaskini.", "success");
-  });
-
-  document.getElementById("resetDemoBtn").addEventListener("click", () => {
-    const fresh = resetDemoData();
-    state.reports = fresh.reports;
-    state.units = fresh.units;
-    state.mgmt = fresh.mgmt;
+  document.getElementById("clearReportsBtn").addEventListener("click", () => {
+    state.reports = clearAllLocalReports();
     renderAll();
-    showToast("Data contoh asal telah dipulihkan.", "success");
+    showToast("Semua rekod laporan setempat telah dikosongkan.", "info");
   });
 
   document.getElementById("saveDirectoryBtn").addEventListener("click", async () => {
+    if (state.session.role !== "unit") {
+      showToast("Mod Pengurusan Tertinggi adalah Lihat Sahaja.", "info");
+      return;
+    }
     const rows = document.querySelectorAll("#directoryTableBody tr");
     rows.forEach((tr) => {
       const id = tr.dataset.unitId;
       const unit = getUnitById(id);
       unit.headName = tr.querySelector(".dir-head-input").value.trim() || unit.headName;
-      unit.pin = tr.querySelector(".dir-pin-input").value.trim() || unit.pin;
     });
     saveUnitsLocal(state.units);
 
@@ -1261,14 +1479,38 @@ function bindSettingsEvents() {
     }
 
     renderAll();
-    showToast("Direktori Ketua Unit dan kod PIN telah disimpan.", "success");
+    showToast("Direktori Ketua Unit telah disimpan.", "success");
   });
 }
 
 function renderSettingsView() {
   document.getElementById("supabaseUrlInput").value = state.cloud.url || "";
   document.getElementById("supabaseKeyInput").value = state.cloud.anonKey || "";
-  document.getElementById("mgmtPinInput").value = state.mgmt.pin || "9999";
+
+  const usersBody = document.getElementById("registeredUsersTableBody");
+  if (state.users.length === 0) {
+    usersBody.innerHTML = `<tr><td colspan="5"><em>Tiada pengguna berdaftar direkodkan lagi.</em></td></tr>`;
+  } else {
+    usersBody.innerHTML = state.users
+      .map((u) => {
+        const unit = u.unitId ? getUnitById(u.unitId) : null;
+        const roleTxt = u.role === "management" ? "Pengurusan Tertinggi (Lihat Sahaja)" : "Ketua Unit (Lihat & Sunting)";
+        const unitTxt = unit ? `${unit.code} — ${unit.name}` : "Semua 9 Unit";
+        return `
+          <tr>
+            <td><strong>${esc(u.fullName)}</strong><br /><span class="unit-card-head">${esc(u.position || "-")}</span></td>
+            <td>${esc(u.email)}</td>
+            <td>${esc(roleTxt)}</td>
+            <td>${esc(unitTxt)}</td>
+            <td>${formatDateTime(u.createdAt)}</td>
+          </tr>
+        `;
+      })
+      .join("");
+  }
+
+  const isUnitUser = state.session.role === "unit";
+  document.getElementById("saveDirectoryBtn").classList.toggle("hidden", !isUnitUser);
 
   const tbody = document.getElementById("directoryTableBody");
   tbody.innerHTML = state.units
@@ -1277,8 +1519,8 @@ function renderSettingsView() {
       <tr data-unit-id="${esc(u.id)}">
         <td><strong>${esc(u.code)}</strong></td>
         <td>${esc(u.name)}</td>
-        <td><input type="text" class="form-control dir-head-input" value="${esc(u.headName)}" /></td>
-        <td><input type="text" class="form-control dir-pin-input" maxlength="10" value="${esc(u.pin)}" style="max-width:120px" /></td>
+        <td><input type="text" class="form-control dir-head-input" value="${esc(u.headName)}" ${isUnitUser ? "" : "readonly"} /></td>
+        <td>${esc(u.headTitle)}</td>
       </tr>
     `
     )
@@ -1287,33 +1529,49 @@ function renderSettingsView() {
 
 async function syncCloudData({ silent }) {
   try {
+    const cloudUsers = await fetchUsersFromCloud(state.cloud);
+    if (Array.isArray(cloudUsers) && cloudUsers.length > 0) {
+      const mergedByEmail = new Map();
+      state.users.forEach((u) => mergedByEmail.set(u.email.toLowerCase(), u));
+      cloudUsers.forEach((u) => mergedByEmail.set(u.email.toLowerCase(), u));
+      state.users = Array.from(mergedByEmail.values());
+      saveUsersLocal(state.users);
+    }
+
     const cloudReports = await fetchReportsFromCloud(state.cloud);
     if (Object.keys(cloudReports).length > 0) {
       state.reports = { ...state.reports, ...cloudReports };
       saveReportsLocal(state.reports);
     }
+
     const cloudUnits = await fetchUnitsConfigFromCloud(state.cloud);
     if (cloudUnits) {
       cloudUnits.forEach((cu) => {
         const target = state.units.find((u) => u.id === cu.unit_id);
         if (target) {
           if (cu.head_name) target.headName = cu.head_name;
-          if (cu.pin_code) target.pin = cu.pin_code;
+          if (Array.isArray(cu.kpis_config) && cu.kpis_config.length > 0) {
+            target.kpis = cu.kpis_config;
+          }
         }
       });
       saveUnitsLocal(state.units);
     }
+
     state.cloud.lastSyncedAt = new Date().toISOString();
     saveCloudConfig(state.cloud);
-    renderAll();
-    if (!silent) showToast("Data terkini berjaya disegerakkan dari Supabase.", "success");
+    updateAuthEmptyNotice();
+    if (state.session.authenticated) {
+      renderAll();
+    }
+    if (!silent) showToast("Data & akaun terkini berjaya disegerakkan dari Supabase.", "success");
   } catch (err) {
     if (!silent) showToast(err.message, "error");
   }
 }
 
 /* =========================================================
- * Modal Log Masuk & Pengurusan Modal
+ * Gerbang Pengesahan (Log Masuk & Daftar Pengguna)
  * ========================================================= */
 function closeModal(id) {
   document.getElementById(id).classList.add("hidden");
@@ -1329,66 +1587,244 @@ function bindModalEvents() {
       if (e.target === backdrop) backdrop.classList.add("hidden");
     });
   });
+}
 
-  const roleSelect = document.getElementById("loginRoleSelect");
-  const updateHint = () => {
-    const val = roleSelect.value;
-    const hintBox = document.getElementById("loginPinHint");
-    if (val === "management") {
-      hintBox.innerHTML = `Petunjuk Mod Demo: PIN lalai Pengurusan Tertinggi ialah <strong>${esc(state.mgmt.pin)}</strong>.`;
+function updateAuthEmptyNotice() {
+  const notice = document.getElementById("noUsersNotice");
+  if (notice) {
+    notice.classList.toggle("hidden", state.users.length > 0);
+  }
+}
+
+function applyAuthGateState() {
+  const gate = document.getElementById("authGate");
+  const appShell = document.getElementById("appShell");
+
+  if (!state.session.authenticated) {
+    gate.classList.remove("hidden");
+    appShell.classList.add("hidden");
+    updateAuthEmptyNotice();
+    if (state.users.length === 0) {
+      switchAuthTab("register");
     } else {
-      const u = getUnitById(val);
-      hintBox.innerHTML = `Petunjuk Mod Demo: PIN lalai Ketua Unit ${esc(u.name)} ialah <strong>${esc(u.pin)}</strong> (boleh ditukar di Tetapan).`;
+      switchAuthTab("login");
     }
-  };
+    return;
+  }
 
-  document.getElementById("openLoginBtn").addEventListener("click", () => {
-    roleSelect.innerHTML = [
-      `<option value="management">Pengurusan Tertinggi (Akses Semua 9 Unit)</option>`,
-      ...state.units.map((u) => `<option value="${esc(u.id)}">Ketua Unit — ${esc(u.name)} (${esc(u.code)})</option>`),
-    ].join("");
-    roleSelect.value = state.session.role === "unit" && state.session.unitId ? state.session.unitId : "management";
-    document.getElementById("loginPinInput").value = "";
-    document.getElementById("loginErrorMsg").classList.add("hidden");
-    updateHint();
-    document.getElementById("loginModal").classList.remove("hidden");
+  gate.classList.add("hidden");
+  appShell.classList.remove("hidden");
+  renderAll();
+}
+
+function switchAuthTab(tabName) {
+  const isLogin = tabName === "login";
+  document.getElementById("tabLoginBtn").classList.toggle("active", isLogin);
+  document.getElementById("tabRegisterBtn").classList.toggle("active", !isLogin);
+  document.getElementById("authLoginForm").classList.toggle("hidden", !isLogin);
+  document.getElementById("authRegisterForm").classList.toggle("hidden", isLogin);
+  document.getElementById("loginErrorMsg").classList.add("hidden");
+  document.getElementById("registerErrorMsg").classList.add("hidden");
+}
+
+function bindAuthEvents() {
+  const regUnitSel = document.getElementById("regUnitSelect");
+  regUnitSel.innerHTML = state.units
+    .map((u) => `<option value="${esc(u.id)}">${esc(u.code)} — ${esc(u.name)}</option>`)
+    .join("");
+
+  const regRoleSel = document.getElementById("regRoleSelect");
+  const regUnitGroup = document.getElementById("regUnitGroup");
+  regRoleSel.addEventListener("change", () => {
+    regUnitGroup.classList.toggle("hidden", regRoleSel.value !== "unit");
   });
 
-  roleSelect.addEventListener("change", updateHint);
+  document.getElementById("tabLoginBtn").addEventListener("click", () => switchAuthTab("login"));
+  document.getElementById("tabRegisterBtn").addEventListener("click", () => switchAuthTab("register"));
 
-  document.getElementById("loginForm").addEventListener("submit", (e) => {
+  document.getElementById("toggleAuthCloudBtn").addEventListener("click", () => {
+    const panel = document.getElementById("authCloudPanel");
+    panel.classList.toggle("hidden");
+    document.getElementById("authSupabaseUrl").value = state.cloud.url || "";
+    document.getElementById("authSupabaseKey").value = state.cloud.anonKey || "";
+  });
+
+  document.getElementById("authConnectCloudBtn").addEventListener("click", async () => {
+    const url = document.getElementById("authSupabaseUrl").value.trim();
+    const anonKey = document.getElementById("authSupabaseKey").value.trim();
+    try {
+      await testSupabaseConnection(url, anonKey);
+      state.cloud = {
+        enabled: true,
+        url,
+        anonKey,
+        lastSyncedAt: new Date().toISOString(),
+      };
+      saveCloudConfig(state.cloud);
+      await syncCloudData({ silent: false });
+      showToast("Berjaya disambung ke Supabase. Akaun berdaftar telah disegerakkan.", "success");
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  });
+
+  // Pendaftaran Pengguna Baharu
+  document.getElementById("authRegisterForm").addEventListener("submit", async (e) => {
     e.preventDefault();
-    const roleChoice = roleSelect.value;
-    const pin = document.getElementById("loginPinInput").value.trim();
-    const errEl = document.getElementById("loginErrorMsg");
+    const errEl = document.getElementById("registerErrorMsg");
+    errEl.classList.add("hidden");
 
-    if (roleChoice === "management") {
-      if (pin !== state.mgmt.pin) {
-        errEl.textContent = "Kod PIN Pengurusan Tertinggi tidak sah.";
-        errEl.classList.remove("hidden");
-        return;
-      }
-      state.session = { role: "management", unitId: null, authenticated: true };
-      saveSession(state.session);
-      closeModal("loginModal");
-      renderAll();
-      showToast("Log masuk sebagai Pengurusan Tertinggi berjaya.", "success");
+    const role = regRoleSel.value;
+    const unitId = role === "unit" ? regUnitSel.value : null;
+    const fullName = document.getElementById("regFullNameInput").value.trim();
+    const position = document.getElementById("regPositionInput").value.trim();
+    const email = document.getElementById("regEmailInput").value.trim().toLowerCase();
+    const password = document.getElementById("regPasswordInput").value;
+    const confirm = document.getElementById("regPasswordConfirmInput").value;
+
+    if (!fullName || !email) {
+      errEl.textContent = "Sila lengkapkan Nama Penuh dan E-mel / ID Pengguna.";
+      errEl.classList.remove("hidden");
       return;
     }
-
-    const unit = getUnitById(roleChoice);
-    if (pin !== unit.pin) {
-      errEl.textContent = `Kod PIN bagi Unit ${unit.name} tidak tepat.`;
+    if (password.length < 6) {
+      errEl.textContent = "Kata laluan mesti sekurang-kurangnya 6 aksara.";
+      errEl.classList.remove("hidden");
+      return;
+    }
+    if (password !== confirm) {
+      errEl.textContent = "Pengesahan kata laluan tidak sepadan.";
       errEl.classList.remove("hidden");
       return;
     }
 
-    state.session = { role: "unit", unitId: unit.id, authenticated: true };
-    state.editingUnitId = unit.id;
+    if (state.cloud.enabled && state.cloud.url && state.cloud.anonKey) {
+      await syncCloudData({ silent: true });
+    }
+
+    const exists = state.users.some((u) => u.email.toLowerCase() === email);
+    if (exists) {
+      errEl.textContent = "E-mel / ID Pengguna ini telah didaftarkan. Sila log masuk.";
+      errEl.classList.remove("hidden");
+      return;
+    }
+
+    const passwordHash = await hashPassword(password);
+    const newUser = {
+      id: `usr_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      email,
+      fullName,
+      position: position || (role === "unit" ? getUnitById(unitId).headTitle : "Pengurusan Tertinggi"),
+      role,
+      unitId,
+      passwordHash,
+      createdAt: new Date().toISOString(),
+    };
+
+    if (state.cloud.enabled && state.cloud.url && state.cloud.anonKey) {
+      try {
+        await upsertUserToCloud(state.cloud, newUser);
+      } catch (err) {
+        errEl.textContent = err.message;
+        errEl.classList.remove("hidden");
+        return;
+      }
+    }
+
+    state.users.push(newUser);
+    saveUsersLocal(state.users);
+
+    if (role === "unit" && unitId) {
+      const unit = getUnitById(unitId);
+      unit.headName = fullName;
+      saveUnitsLocal(state.units);
+      if (state.cloud.enabled && state.cloud.url && state.cloud.anonKey) {
+        await upsertUnitConfigToCloud(state.cloud, unit).catch(() => {});
+      }
+    }
+
+    state.session = {
+      authenticated: true,
+      userId: newUser.id,
+      fullName: newUser.fullName,
+      email: newUser.email,
+      position: newUser.position,
+      role: newUser.role,
+      unitId: newUser.unitId,
+    };
+    if (newUser.role === "unit" && newUser.unitId) {
+      state.editingUnitId = newUser.unitId;
+    }
     saveSession(state.session);
-    closeModal("loginModal");
-    renderAll();
-    showToast(`Selamat datang, ${unit.headName} (Unit ${unit.name}).`, "success");
+
+    document.getElementById("authRegisterForm").reset();
+    regUnitGroup.classList.remove("hidden");
+    switchView("overview");
+    applyAuthGateState();
+    showToast(`Pendaftaran berjaya! Selamat datang, ${newUser.fullName}.`, "success");
+  });
+
+  // Log Masuk Pengguna
+  document.getElementById("authLoginForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const errEl = document.getElementById("loginErrorMsg");
+    errEl.classList.add("hidden");
+
+    const email = document.getElementById("loginEmailInput").value.trim().toLowerCase();
+    const password = document.getElementById("loginPasswordInput").value;
+
+    if (state.cloud.enabled && state.cloud.url && state.cloud.anonKey) {
+      await syncCloudData({ silent: true });
+    }
+
+    const user = state.users.find((u) => u.email.toLowerCase() === email);
+    if (!user) {
+      errEl.textContent = "Akaun tidak ditemui. Sila semak E-mel / ID atau daftar pengguna baharu.";
+      errEl.classList.remove("hidden");
+      return;
+    }
+
+    const enteredHash = await hashPassword(password);
+    if (enteredHash !== user.passwordHash) {
+      errEl.textContent = "Kata laluan tidak tepat.";
+      errEl.classList.remove("hidden");
+      return;
+    }
+
+    state.session = {
+      authenticated: true,
+      userId: user.id,
+      fullName: user.fullName,
+      email: user.email,
+      position: user.position,
+      role: user.role,
+      unitId: user.unitId || null,
+    };
+    if (user.role === "unit" && user.unitId) {
+      state.editingUnitId = user.unitId;
+    }
+    saveSession(state.session);
+
+    document.getElementById("authLoginForm").reset();
+    switchView("overview");
+    applyAuthGateState();
+    showToast(`Log masuk berjaya. Selamat datang, ${user.fullName}.`, "success");
+  });
+
+  // Log Keluar
+  document.getElementById("logoutBtn").addEventListener("click", () => {
+    state.session = {
+      authenticated: false,
+      userId: null,
+      fullName: "",
+      email: "",
+      position: "",
+      role: null,
+      unitId: null,
+    };
+    saveSession(state.session);
+    applyAuthGateState();
+    showToast("Anda telah log keluar daripada dashboard.", "info");
   });
 }
 

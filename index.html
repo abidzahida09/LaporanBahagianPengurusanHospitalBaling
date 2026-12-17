@@ -10,7 +10,114 @@
   <link rel="stylesheet" href="css/styles.css" />
 </head>
 <body>
-  <div class="app-shell">
+  <!-- ================= GERBANG LOG MASUK & DAFTAR PENGGUNA ================= -->
+  <div id="authGate" class="auth-gate hidden" role="dialog" aria-modal="true" aria-labelledby="authGateTitle">
+    <div class="auth-card">
+      <div class="auth-brand">
+        <div class="brand-crest" aria-hidden="true">
+          <svg viewBox="0 0 36 36" width="40" height="40" fill="none">
+            <rect width="36" height="36" rx="9" fill="#1D4ED8" stroke="#E0B341" stroke-width="1.5" />
+            <path d="M15 8h6v7h7v6h-7v7h-6v-7H8v-6h7V8z" fill="#F3D37A" />
+          </svg>
+        </div>
+        <div>
+          <h1 id="authGateTitle" class="auth-title">Bahagian Pengurusan Hospital Baling</h1>
+          <p class="auth-subtitle">Dashboard Pelaporan Bulanan 9 Unit (2026–2031)</p>
+        </div>
+      </div>
+
+      <div class="auth-tabs" role="tablist">
+        <button id="tabLoginBtn" type="button" class="auth-tab active" role="tab" aria-selected="true">Log Masuk</button>
+        <button id="tabRegisterBtn" type="button" class="auth-tab" role="tab" aria-selected="false">Daftar Pengguna</button>
+      </div>
+
+      <!-- Borang Log Masuk -->
+      <form id="authLoginForm" class="stack-form">
+        <div id="noUsersNotice" class="pin-hint-box hidden">
+          Belum ada pengguna berdaftar. Sila klik tab <strong>Daftar Pengguna</strong> untuk mencipta akaun pertama anda.
+        </div>
+        <div class="form-group">
+          <label for="loginEmailInput">E-mel Rasmi / ID Pengguna</label>
+          <input id="loginEmailInput" type="text" class="form-control" placeholder="contoh: kewangan@moh.gov.my" autocomplete="username" required />
+        </div>
+        <div class="form-group">
+          <label for="loginPasswordInput">Kata Laluan</label>
+          <input id="loginPasswordInput" type="password" class="form-control" placeholder="Masukkan kata laluan anda" autocomplete="current-password" required />
+        </div>
+        <div id="loginErrorMsg" class="error-banner hidden"></div>
+        <button type="submit" class="btn btn-primary btn-full">Log Masuk ke Dashboard</button>
+      </form>
+
+      <!-- Borang Daftar Pengguna Baharu -->
+      <form id="authRegisterForm" class="stack-form hidden">
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="regRoleSelect">Peranan Akses</label>
+            <select id="regRoleSelect" class="form-control">
+              <option value="unit">Ketua Unit (Lihat &amp; Kemas Kini Unit)</option>
+              <option value="management">Pengurusan Tertinggi (Lihat Sahaja)</option>
+            </select>
+          </div>
+          <div id="regUnitGroup" class="form-group">
+            <label for="regUnitSelect">Unit Bahagian Pengurusan</label>
+            <select id="regUnitSelect" class="form-control"></select>
+          </div>
+        </div>
+
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="regFullNameInput">Nama Penuh <span class="req">*</span></label>
+            <input id="regFullNameInput" type="text" class="form-control" placeholder="cth: Pn. Norazlina binti Ahmad" required />
+          </div>
+          <div class="form-group">
+            <label for="regPositionInput">Jawatan Rasmi</label>
+            <input id="regPositionInput" type="text" class="form-control" placeholder="cth: Ketua Unit / Timb. Pengarah" />
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="regEmailInput">E-mel Rasmi / ID Pengguna <span class="req">*</span></label>
+          <input id="regEmailInput" type="text" class="form-control" placeholder="cth: kewangan@moh.gov.my atau unitkewangan" autocomplete="username" required />
+        </div>
+
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="regPasswordInput">Kata Laluan (Min. 6 aksara) <span class="req">*</span></label>
+            <input id="regPasswordInput" type="password" minlength="6" class="form-control" placeholder="Minimum 6 aksara" autocomplete="new-password" required />
+          </div>
+          <div class="form-group">
+            <label for="regPasswordConfirmInput">Sahkan Kata Laluan <span class="req">*</span></label>
+            <input id="regPasswordConfirmInput" type="password" minlength="6" class="form-control" placeholder="Ulang kata laluan" autocomplete="new-password" required />
+          </div>
+        </div>
+
+        <div id="registerErrorMsg" class="error-banner hidden"></div>
+        <button type="submit" class="btn btn-primary btn-full">Daftar Pengguna &amp; Masuk</button>
+      </form>
+
+      <!-- Sambungan Online Pra-Log Masuk (Pilihan) -->
+      <div class="auth-cloud-wrap">
+        <button id="toggleAuthCloudBtn" type="button" class="link-btn">
+          Sambung Pangkalan Data Online (Supabase) Sebelum Log Masuk
+        </button>
+        <div id="authCloudPanel" class="auth-cloud-panel hidden">
+          <div class="form-group">
+            <label for="authSupabaseUrl">Supabase Project URL</label>
+            <input id="authSupabaseUrl" type="url" class="form-control" placeholder="https://xxxxxxxxxxxx.supabase.co" />
+          </div>
+          <div class="form-group">
+            <label for="authSupabaseKey">Supabase Anon Key</label>
+            <input id="authSupabaseKey" type="password" class="form-control" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6..." />
+          </div>
+          <button id="authConnectCloudBtn" type="button" class="btn btn-outline btn-sm btn-full">
+            Sambung &amp; Segerak Akaun Online
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="appShell" class="app-shell">
     <!-- Lapisan latar untuk menu mudah alih -->
     <div id="sidebarOverlay" class="sidebar-overlay" aria-hidden="true"></div>
 
@@ -30,15 +137,15 @@
         <button id="closeSidebarBtn" class="icon-btn mobile-only" aria-label="Tutup menu">&times;</button>
       </div>
 
-      <!-- Kad Profil Peranan Semasa -->
+      <!-- Kad Profil Pengguna Semasa -->
       <div class="role-card">
         <div class="role-meta">
           <span id="roleBadge" class="role-pill role-mgmt">Pengurusan Tertinggi</span>
-          <strong id="roleUserName" class="role-name">Pengarah / Timbalan Pengarah</strong>
-          <span id="roleUnitLabel" class="role-sub">Akses Pemantauan 9 Unit</span>
+          <strong id="roleUserName" class="role-name">Belum Log Masuk</strong>
+          <span id="roleUnitLabel" class="role-sub">-</span>
         </div>
-        <button id="openLoginBtn" class="btn btn-outline btn-sm btn-full">
-          Tukar Peranan / Log Masuk
+        <button id="logoutBtn" class="btn btn-outline btn-sm btn-full">
+          Log Keluar / Tukar Akaun
         </button>
       </div>
 
@@ -78,17 +185,6 @@
           <span>Tetapan &amp; Akses Online</span>
         </button>
       </nav>
-
-      <!-- Status Sambungan Awan -->
-      <div class="sidebar-footer">
-        <div id="syncStatusBox" class="sync-box sync-local">
-          <span class="sync-dot"></span>
-          <div class="sync-info">
-            <strong id="syncModeLabel">Mod Setempat (Demo)</strong>
-            <span id="syncLastTime">Data disimpan dalam pelayar</span>
-          </div>
-        </div>
-      </div>
     </aside>
 
     <!-- Kandungan Utama -->
@@ -140,6 +236,22 @@
       <main class="content-wrap">
         <!-- ================= PAPARAN 1: RINGKASAN EKSEKUTIF ================= -->
         <section id="view-overview" class="view-section active">
+          <!-- Senarai Isu Kritikal (Atas Sekali untuk Tindakan & Mesyuarat) -->
+          <div id="topCriticalPanel" class="panel-card top-critical-panel">
+            <div class="panel-head">
+              <div>
+                <div class="critical-title-row">
+                  <span class="critical-pill-head">PERHATIAN PENGURUSAN &amp; MESYUARAT</span>
+                  <span id="topCriticalCountBadge" class="critical-count-badge">0 Isu Kritikal</span>
+                </div>
+                <h2>Senarai Isu Kritikal Ketua Unit (<span id="topCriticalPeriod">Disember 2026</span>)</h2>
+                <p class="panel-desc">Senarai isu kritikal yang ditandakan oleh Ketua Unit untuk tindakan segera dan dibangkitkan dalam mesyuarat berkaitan.</p>
+              </div>
+              <span id="overviewPeriodBadge" class="period-pill">Disember 2026</span>
+            </div>
+            <div id="topCriticalIssuesList" class="top-critical-list"></div>
+          </div>
+
           <!-- Kad Metrik Ringkas -->
           <div class="kpi-summary-grid">
             <div class="stat-card">
@@ -172,7 +284,6 @@
                   <h2>Perbandingan Pencapaian KPI 9 Unit</h2>
                   <p class="panel-desc">Klik mana-mana bar unit untuk menyemak laporan terperinci bulan dipilih</p>
                 </div>
-                <span id="overviewPeriodBadge" class="period-pill">Disember 2026</span>
               </div>
               <div id="unitBarChart" class="chart-container"></div>
             </div>
@@ -268,11 +379,36 @@
               <!-- Senarai KPI Khusus Unit -->
               <div class="form-section-box">
                 <div class="section-box-head">
-                  <h3>1. Petunjuk Prestasi Utama (KPI) Unit</h3>
-                  <div class="score-preview-badge">
-                    Skor Anggaran: <strong id="liveCalculatedScore">0.0%</strong>
+                  <div>
+                    <h3>1. Petunjuk Prestasi Utama (KPI) Unit</h3>
+                    <p class="panel-desc">Masukkan pencapaian bulanan atau klik <strong>Urus / Tambah KPI</strong> untuk sunting petunjuk dan pilih jenis data (Bilangan, Peratus, RM atau Perpuluhan).</p>
+                  </div>
+                  <div class="btn-group">
+                    <button type="button" id="toggleKpiManagerBtn" class="btn btn-outline btn-sm">
+                      Urus / Tambah KPI Unit
+                    </button>
+                    <div class="score-preview-badge">
+                      Skor Anggaran: <strong id="liveCalculatedScore">0.0%</strong>
+                    </div>
                   </div>
                 </div>
+
+                <!-- Panel Urus & Tambah Petunjuk Prestasi Ketua Unit -->
+                <div id="kpiManagerPanel" class="kpi-manager-panel hidden">
+                  <div class="kpi-manager-head">
+                    <div>
+                      <strong>Konfigurasi Petunjuk Prestasi Unit</strong>
+                      <span>Sunting nama KPI, pilih jenis data (Peratus, Bilangan, Nilai RM atau Perpuluhan), unit ukuran dan sasaran.</span>
+                    </div>
+                    <button type="button" id="addUnitKpiBtn" class="btn btn-outline btn-sm">+ Tambah Petunjuk Prestasi</button>
+                  </div>
+                  <div id="kpiManagerRows" class="kpi-manager-rows"></div>
+                  <div class="kpi-manager-footer">
+                    <button type="button" id="cancelKpiManagerBtn" class="btn btn-outline btn-sm">Tutup</button>
+                    <button type="button" id="saveUnitKpisBtn" class="btn btn-primary btn-sm">Simpan Perubahan KPI Unit</button>
+                  </div>
+                </div>
+
                 <div id="dynamicKpiFields" class="kpi-input-grid"></div>
               </div>
 
@@ -428,28 +564,43 @@
                 </div>
                 <hr class="divider" />
                 <div>
-                  <h3 class="sub-h3">Kod PIN Pengurusan Tertinggi</h3>
-                  <div class="inline-pin-row">
-                    <input id="mgmtPinInput" type="text" maxlength="10" class="form-control" placeholder="PIN Pengurusan (cth: 9999)" />
-                    <button type="button" id="saveMgmtPinBtn" class="btn btn-primary">Simpan PIN</button>
-                  </div>
-                </div>
-                <hr class="divider" />
-                <div>
-                  <h3 class="sub-h3">Tetap Semula Data Contoh</h3>
-                  <p class="panel-desc">Memulihkan semua data demo Oktober–Disember 2026 seperti asal.</p>
-                  <button type="button" id="resetDemoBtn" class="btn btn-danger-outline">Tetap Semula Data Demo</button>
+                  <h3 class="sub-h3">Kosongkan Rekod Laporan Setempat</h3>
+                  <p class="panel-desc">Memadam semua rekod laporan bulanan yang disimpan dalam pelayar ini (tidak memadam akaun pengguna berdaftar).</p>
+                  <button type="button" id="clearReportsBtn" class="btn btn-danger-outline">Padam Rekod Laporan Setempat</button>
                 </div>
               </div>
             </div>
           </div>
 
-          <!-- Direktori Ketua Unit & PIN -->
+          <!-- Senarai Pengguna Berdaftar & Direktori Unit -->
           <div class="panel-card">
             <div class="panel-head">
               <div>
-                <h2>Direktori 9 Unit &amp; Kod PIN Ketua Unit</h2>
-                <p class="panel-desc">Kemas kini nama Ketua Unit dan kod PIN akses bagi setiap unit Bahagian Pengurusan</p>
+                <h2>Pengguna Berdaftar &amp; Direktori 9 Unit</h2>
+                <p class="panel-desc">Senarai pengguna yang telah mendaftar akaun serta nama Ketua Unit bagi setiap unit Bahagian Pengurusan</p>
+              </div>
+            </div>
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Nama Pengguna</th>
+                    <th>E-mel / ID</th>
+                    <th>Peranan</th>
+                    <th>Unit</th>
+                    <th>Tarikh Daftar</th>
+                  </tr>
+                </thead>
+                <tbody id="registeredUsersTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="panel-card">
+            <div class="panel-head">
+              <div>
+                <h2>Direktori Ketua 9 Unit Bahagian Pengurusan</h2>
+                <p class="panel-desc">Dikemaskini secara automatik apabila Ketua Unit mendaftar akaun, atau boleh disunting oleh Ketua Unit</p>
               </div>
               <button type="button" id="saveDirectoryBtn" class="btn btn-primary">Simpan Direktori Unit</button>
             </div>
@@ -460,7 +611,7 @@
                     <th>Kod</th>
                     <th>Nama Unit</th>
                     <th>Nama Ketua Unit</th>
-                    <th>Kod PIN Akses</th>
+                    <th>Jawatan</th>
                   </tr>
                 </thead>
                 <tbody id="directoryTableBody"></tbody>
@@ -472,33 +623,7 @@
     </div>
   </div>
 
-  <!-- ================= MODAL 1: LOG MASUK / TUKAR PERANAN ================= -->
-  <div id="loginModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="loginModalTitle">
-    <div class="modal-card modal-sm">
-      <div class="modal-head">
-        <h2 id="loginModalTitle">Log Masuk Pengguna Dashboard</h2>
-        <button type="button" class="icon-btn" data-close-modal="loginModal">&times;</button>
-      </div>
-      <form id="loginForm" class="modal-body stack-form">
-        <div class="form-group">
-          <label for="loginRoleSelect">Pilih Peranan / Unit</label>
-          <select id="loginRoleSelect" class="form-control"></select>
-        </div>
-        <div class="form-group">
-          <label for="loginPinInput">Kod PIN Akses</label>
-          <input id="loginPinInput" type="password" class="form-control" placeholder="Masukkan kod PIN" autocomplete="off" required />
-        </div>
-        <div id="loginPinHint" class="pin-hint-box"></div>
-        <div id="loginErrorMsg" class="error-banner hidden"></div>
-        <div class="modal-actions">
-          <button type="button" class="btn btn-outline" data-close-modal="loginModal">Batal</button>
-          <button type="submit" class="btn btn-primary">Masuk Sekarang</button>
-        </div>
-      </form>
-    </div>
-  </div>
-
-  <!-- ================= MODAL 2: SEMAKAN TERPERINCI LAPORAN UNIT ================= -->
+  <!-- ================= MODAL: SEMAKAN TERPERINCI LAPORAN UNIT ================= -->
   <div id="detailModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="detailModalTitle">
     <div class="modal-card modal-lg">
       <div class="modal-head">
@@ -517,6 +642,7 @@
   <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
   <script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script defer src="js/config.js"></script>
   <script defer src="js/data.js"></script>
   <script defer src="js/storage.js"></script>
   <script defer src="js/charts.js"></script>

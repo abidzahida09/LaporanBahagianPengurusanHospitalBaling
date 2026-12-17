@@ -216,53 +216,6 @@ h1, h2, h3, p {
   box-shadow: 0 6px 16px rgba(29, 78, 216, 0.35);
 }
 
-.sidebar-footer {
-  padding-top: 12px;
-  border-top: 1px solid rgba(255, 255, 255, 0.12);
-}
-
-.sync-box {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px;
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.06);
-  font-size: 11.5px;
-}
-
-.sync-dot {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  flex-shrink: 0;
-  background: var(--gold-bright);
-}
-
-.sync-box.sync-online .sync-dot {
-  background: #60a5fa;
-  box-shadow: 0 0 0 4px rgba(96, 165, 250, 0.25);
-}
-
-.sync-info {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.sync-info strong {
-  color: #ffffff;
-  font-size: 12px;
-}
-
-.sync-info span {
-  color: #cbd5e1;
-  font-size: 11px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 /* ================= KAWASAN KANDUNGAN ================= */
 .main-area {
   flex: 1;
@@ -1382,6 +1335,305 @@ h1, h2, h3, p {
 
 @media (max-width: 680px) {
   .analysis-highlights {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ================= GERBANG LOG MASUK & DAFTAR PENGGUNA ================= */
+.auth-gate {
+  position: fixed;
+  inset: 0;
+  background-color: #091a36;
+  background-image:
+    linear-gradient(145deg, rgba(7, 21, 44, 0.68) 0%, rgba(15, 41, 82, 0.56) 55%, rgba(22, 58, 112, 0.68) 100%),
+    url("../assets/hospital-baling-bg.jpg");
+  background-position: center;
+  background-size: cover;
+  background-repeat: no-repeat;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  z-index: 150;
+  overflow-y: auto;
+}
+
+.auth-card {
+  width: 100%;
+  max-width: 540px;
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(8px);
+  border: 1.5px solid var(--gold-border);
+  border-radius: 18px;
+  padding: 26px 28px;
+  box-shadow: 0 28px 60px rgba(7, 21, 44, 0.45);
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.auth-brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.auth-title {
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.auth-subtitle {
+  font-size: 12.5px;
+  color: var(--text-light);
+  margin-top: 2px;
+}
+
+.auth-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  background: var(--silver-100);
+  padding: 4px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+}
+
+.auth-tab {
+  border: none;
+  background: transparent;
+  padding: 9px 12px;
+  border-radius: 8px;
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.auth-tab.active {
+  background: var(--primary);
+  color: #ffffff;
+  box-shadow: 0 3px 10px rgba(29, 78, 216, 0.25);
+}
+
+.auth-cloud-wrap {
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+  text-align: center;
+}
+
+.link-btn {
+  background: none;
+  border: none;
+  color: var(--primary);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.auth-cloud-panel {
+  margin-top: 12px;
+  padding: 12px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* ================= PANEL ISU KRITIKAL ATAS RINGKASAN EKSEKUTIF ================= */
+.top-critical-panel {
+  border-left: 5px solid var(--danger);
+  background: linear-gradient(180deg, #fffdf9 0%, #ffffff 100%);
+}
+
+.top-critical-panel.no-critical {
+  border-left-color: var(--primary);
+  background: var(--surface);
+}
+
+.critical-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  flex-wrap: wrap;
+}
+
+.critical-pill-head {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.critical-count-badge {
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--gold-soft);
+  color: var(--gold-dark);
+  border: 1px solid var(--gold-border);
+}
+
+.top-critical-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.top-critical-card {
+  border: 1px solid #fecaca;
+  background: #fef2f2;
+  border-radius: 12px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.top-critical-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.top-critical-unit {
+  font-size: 14px;
+  font-weight: 800;
+  color: #7f1d1d;
+}
+
+.top-critical-meta {
+  font-size: 11.5px;
+  color: #991b1b;
+  margin-top: 2px;
+}
+
+.top-critical-body {
+  font-size: 13px;
+  color: var(--text);
+  line-height: 1.45;
+  background: rgba(255, 255, 255, 0.78);
+  padding: 9px 11px;
+  border-radius: 8px;
+  border: 1px solid #fee2e2;
+}
+
+.top-critical-plan {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.top-critical-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 4px;
+}
+
+.top-critical-empty {
+  grid-column: 1 / -1;
+  background: var(--info-soft);
+  border: 1px solid #bfdbfe;
+  color: #1e3a8a;
+  padding: 12px 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* ================= PENGURUS PETUNJUK PRESTASI (KPI) UNIT ================= */
+.kpi-manager-panel {
+  background: #ffffff;
+  border: 1.5px solid var(--gold-border);
+  border-radius: 12px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.kpi-manager-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.kpi-manager-head strong {
+  display: block;
+  font-size: 13.5px;
+  color: var(--text);
+}
+
+.kpi-manager-head span {
+  display: block;
+  font-size: 12px;
+  color: var(--text-light);
+}
+
+.kpi-manager-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.kpi-manager-row {
+  display: grid;
+  grid-template-columns: 2fr 1.25fr 0.8fr 0.8fr auto;
+  gap: 8px;
+  align-items: end;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px;
+}
+
+.kpi-manager-row .form-group label {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.kpi-manager-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+
+.kpi-type-tag {
+  display: inline-block;
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  margin-left: 6px;
+}
+
+@media (max-width: 900px) {
+  .top-critical-list {
+    grid-template-columns: 1fr;
+  }
+  .kpi-manager-row {
     grid-template-columns: 1fr;
   }
 }
