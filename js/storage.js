@@ -58,6 +58,89 @@
     return `${year}-${m}:${unitId}`;
   }
 
+  function sha256Pure(ascii) {
+    const rightRotate = (value, amount) => (value >>> amount) | (value << (32 - amount));
+    const mathPow = Math.pow;
+    const maxWord = mathPow(2, 32);
+    let result = "";
+    const words = [];
+    const asciiBitLength = ascii.length * 8;
+
+    let hash = sha256Pure.h = sha256Pure.h || [];
+    const k = sha256Pure.k = sha256Pure.k || [];
+    let primeCounter = k.length;
+    const isComposite = {};
+    for (let candidate = 2; primeCounter < 64; candidate++) {
+      if (!isComposite[candidate]) {
+        for (let i = 0; i < 313; i += candidate) isComposite[i] = candidate;
+        hash[primeCounter] = (mathPow(candidate, 0.5) * maxWord) | 0;
+        k[primeCounter++] = (mathPow(candidate, 1 / 3) * maxWord) | 0;
+      }
+    }
+
+    ascii += "\x80";
+    while ((ascii.length % 64) - 56) ascii += "\x00";
+    for (let i = 0; i < ascii.length; i++) {
+      const j = ascii.charCodeAt(i);
+      if (j >> 8) return "";
+      words[i >> 2] |= j << (((3 - i) % 4) * 8);
+    }
+    words[words.length] = (asciiBitLength / maxWord) | 0;
+    words[words.length] = asciiBitLength;
+
+    const hCopy = hash.slice(0, 8);
+    for (let j = 0; j < words.length; ) {
+      const w = words.slice(j, (j += 16));
+      const oldHash = hCopy.slice(0);
+      for (let i = 0; i < 64; i++) {
+        const w15 = w[i - 15];
+        const w2 = w[i - 2];
+        const a = hCopy[0];
+        const e = hCopy[4];
+        const temp1 =
+          hCopy[7] +
+          (rightRotate(e, 6) ^ rightRotate(e, 11) ^ rightRotate(e, 25)) +
+          ((e & hCopy[5]) ^ (~e & hCopy[6])) +
+          k[i] +
+          (w[i] =
+            i < 16
+              ? w[i]
+              : (w[i - 16] +
+                  (rightRotate(w15, 7) ^ rightRotate(w15, 18) ^ (w15 >>> 3)) +
+                  w[i - 7] +
+                  (rightRotate(w2, 17) ^ rightRotate(w2, 19) ^ (w2 >>> 10))) |
+                0);
+        const temp2 =
+          (rightRotate(a, 2) ^ rightRotate(a, 13) ^ rightRotate(a, 22)) +
+          ((a & hCopy[1]) ^ (a & hCopy[2]) ^ (hCopy[1] & hCopy[2]));
+        hCopy.unshift((temp1 + temp2) | 0);
+        hCopy[4] = (hCopy[4] + temp1) | 0;
+        hCopy.pop();
+      }
+      for (let i = 0; i < 8; i++) hCopy[i] = (hCopy[i] + oldHash[i]) | 0;
+    }
+
+    for (let i = 0; i < 8; i++) {
+      for (let j = 3; j + 1; j--) {
+        const b = (hCopy[i] >> (j * 8)) & 255;
+        result += (b < 16 ? "0" : "") + b.toString(16);
+      }
+    }
+    return result;
+  }
+
+  function legacyHashPassword(password) {
+    const raw = `hb-baling-2026::${String(password || "")}`;
+    let h1 = 0x811c9dc5;
+    let h2 = 0x9e3779b9;
+    for (let i = 0; i < raw.length; i++) {
+      const ch = raw.charCodeAt(i);
+      h1 = Math.imul(h1 ^ ch, 0x01000193);
+      h2 = Math.imul(h2 ^ ch, 0x85ebca6b);
+    }
+    return `fb_${(h1 >>> 0).toString(16)}_${(h2 >>> 0).toString(16)}`;
+  }
+
   async function hashPassword(password) {
     const raw = `hb-baling-2026::${String(password || "")}`;
     try {
@@ -69,16 +152,21 @@
           .join("");
       }
     } catch {
-      // Jatuh ke hash deterministik jika crypto.subtle tidak tersedia pada file://
+      // Guna SHA-256 pure-JS yang menghasilkan nilai sama di file:// dan https://
     }
-    let h1 = 0x811c9dc5;
-    let h2 = 0x9e3779b9;
-    for (let i = 0; i < raw.length; i++) {
-      const ch = raw.charCodeAt(i);
-      h1 = Math.imul(h1 ^ ch, 0x01000193);
-      h2 = Math.imul(h2 ^ ch, 0x85ebca6b);
-    }
-    return `fb_${(h1 >>> 0).toString(16)}_${(h2 >>> 0).toString(16)}`;
+    const utf8 = unescape(encodeURIComponent(raw));
+    return sha256Pure(utf8);
+  }
+
+  async function verifyPassword(password, storedHash) {
+    if (!storedHash) return { valid: false, needsUpgrade: false };
+    const shaHash = await hashPassword(password);
+    if (shaHash === storedHash) return { valid: true, needsUpgrade: false };
+    const pureSha = sha256Pure(unescape(encodeURIComponent(`hb-baling-2026::${String(password || "")}`)));
+    if (pureSha === storedHash) return { valid: true, needsUpgrade: false };
+    const fbHash = legacyHashPassword(password);
+    if (fbHash === storedHash) return { valid: true, needsUpgrade: true, newHash: shaHash };
+    return { valid: false, needsUpgrade: false };
   }
 
   function extractCloudFromLocation() {
@@ -228,16 +316,40 @@
       throw new Error("Sila masukkan URL Projek Supabase dan Anon Key.");
     }
 
-    const res = await fetch(`${cleanUrl}/rest/v1/unit_reports?select=report_key&limit=1`, {
+    const resReports = await fetch(`${cleanUrl}/rest/v1/unit_reports?select=report_key&limit=1`, {
       method: "GET",
       headers: supabaseHeaders(anonKey),
     });
 
-    if (!res.ok) {
-      const msg = await res.text();
-      throw new Error(`Sambungan gagal (${res.status}): ${msg || "Semak URL, Key dan skrip SQL."}`);
+    if (!resReports.ok) {
+      const msg = await resReports.text();
+      throw new Error(`Sambungan gagal (${resReports.status}): ${msg || "Semak URL, Key dan skrip SQL."}`);
+    }
+
+    const resUsers = await fetch(`${cleanUrl}/rest/v1/app_users?select=email&limit=1`, {
+      method: "GET",
+      headers: supabaseHeaders(anonKey),
+    });
+
+    if (!resUsers.ok) {
+      throw new Error(
+        `Jadual akaun 'app_users' tidak ditemui atau disekat (${resUsers.status}). Sila jalankan semula skrip supabase-schema.sql di dalam SQL Editor Supabase.`
+      );
     }
     return true;
+  }
+
+  function mapCloudUserRow(r) {
+    return {
+      id: r.user_id,
+      email: String(r.email || "").trim().toLowerCase(),
+      fullName: r.full_name,
+      position: r.position || "",
+      role: r.role,
+      unitId: r.unit_id || null,
+      passwordHash: r.password_hash,
+      createdAt: r.created_at,
+    };
   }
 
   async function fetchUsersFromCloud(cloud) {
@@ -246,19 +358,29 @@
       method: "GET",
       headers: supabaseHeaders(cloud.anonKey),
     });
+    if (!res.ok) {
+      const txt = await res.text();
+      throw new Error(`Gagal membaca akaun dari Supabase (${res.status}): ${txt}`);
+    }
+    const rows = await res.json();
+    if (!Array.isArray(rows)) return [];
+    return rows.map(mapCloudUserRow);
+  }
+
+  async function fetchUserByEmailFromCloud(cloud, email) {
+    const cleanUrl = normalizeUrl(cloud.url);
+    const normalized = String(email || "").trim().toLowerCase();
+    const res = await fetch(
+      `${cleanUrl}/rest/v1/app_users?select=*&email=ilike.${encodeURIComponent(normalized)}&limit=1`,
+      {
+        method: "GET",
+        headers: supabaseHeaders(cloud.anonKey),
+      }
+    );
     if (!res.ok) return null;
     const rows = await res.json();
-    if (!Array.isArray(rows)) return null;
-    return rows.map((r) => ({
-      id: r.user_id,
-      email: r.email,
-      fullName: r.full_name,
-      position: r.position || "",
-      role: r.role,
-      unitId: r.unit_id || null,
-      passwordHash: r.password_hash,
-      createdAt: r.created_at,
-    }));
+    if (!Array.isArray(rows) || rows.length === 0) return null;
+    return mapCloudUserRow(rows[0]);
   }
 
   async function upsertUserToCloud(cloud, user) {
@@ -627,6 +749,7 @@
     KEYS,
     reportKey,
     hashPassword,
+    verifyPassword,
     loadLocalState,
     saveReportsLocal,
     saveUnitsLocal,
@@ -636,6 +759,7 @@
     clearAllLocalReports,
     testSupabaseConnection,
     fetchUsersFromCloud,
+    fetchUserByEmailFromCloud,
     upsertUserToCloud,
     pushAllUsersToCloud,
     fetchReportsFromCloud,

@@ -1351,9 +1351,9 @@ h1, h2, h3, p {
   background-size: cover;
   background-repeat: no-repeat;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
-  padding: 20px;
+  padding: 24px 20px;
   z-index: 150;
   overflow-y: auto;
 }
@@ -1361,6 +1361,7 @@ h1, h2, h3, p {
 .auth-card {
   width: 100%;
   max-width: 540px;
+  margin: auto 0;
   background: rgba(255, 255, 255, 0.94);
   backdrop-filter: blur(8px);
   border: 1.5px solid var(--gold-border);

@@ -13,6 +13,7 @@
     KEYS,
     reportKey,
     hashPassword,
+    verifyPassword,
     loadLocalState,
     saveReportsLocal,
     saveUnitsLocal,
@@ -22,6 +23,7 @@
     clearAllLocalReports,
     testSupabaseConnection,
     fetchUsersFromCloud,
+    fetchUserByEmailFromCloud,
     upsertUserToCloud,
     pushAllUsersToCloud,
     fetchReportsFromCloud,
@@ -163,7 +165,7 @@ function canEditUnit(unitId) {
 /* =========================================================
  * Permulaan & Pengikatan Acara
  * ========================================================= */
-let isSyncingCloud = false;
+let activeSyncPromise = null;
 let autoSyncTimerId = null;
 
 function init() {
@@ -176,11 +178,11 @@ function init() {
   bindSettingsEvents();
   setupLiveSyncListeners();
 
+  applyAuthGateState();
+
   if (state.cloud.enabled && state.cloud.url && state.cloud.anonKey) {
     syncCloudData({ silent: true, pushLocalIfNeeded: true });
   }
-
-  applyAuthGateState();
 }
 
 function setupLiveSyncListeners() {
@@ -1651,98 +1653,116 @@ function renderSettingsView() {
 }
 
 async function syncCloudData({ silent, pushLocalIfNeeded = false, skipUpdateForm = false } = {}) {
-  if (isSyncingCloud || !state.cloud.enabled || !state.cloud.url || !state.cloud.anonKey) {
+  if (!state.cloud.enabled || !state.cloud.url || !state.cloud.anonKey) {
     return;
   }
-  isSyncingCloud = true;
-  try {
-    // 1. Segerak semua akaun berdaftar (dua hala supaya akaun sentiasa dikemaskini)
-    const cloudUsers = await fetchUsersFromCloud(state.cloud);
-    if (Array.isArray(cloudUsers)) {
-      const cloudEmails = new Set(cloudUsers.map((u) => u.email.toLowerCase()));
-      const localOnlyUsers = state.users.filter((u) => !cloudEmails.has(u.email.toLowerCase()));
-      if (localOnlyUsers.length > 0) {
-        await pushAllUsersToCloud(state.cloud, localOnlyUsers).catch(() => {});
-      }
+  if (activeSyncPromise) {
+    await activeSyncPromise;
+    return;
+  }
 
-      const mergedByEmail = new Map();
-      state.users.forEach((u) => mergedByEmail.set(u.email.toLowerCase(), u));
-      cloudUsers.forEach((u) => mergedByEmail.set(u.email.toLowerCase(), u));
-      state.users = Array.from(mergedByEmail.values());
-      saveUsersLocal(state.users);
+  activeSyncPromise = (async () => {
+    try {
+      // 1. Segerak semua akaun berdaftar (dua hala supaya akaun sentiasa dikemaskini)
+      const cloudUsers = await fetchUsersFromCloud(state.cloud);
+      if (Array.isArray(cloudUsers)) {
+        const cloudEmails = new Set(cloudUsers.map((u) => u.email.toLowerCase()));
+        const localOnlyUsers = state.users.filter((u) => !cloudEmails.has(u.email.toLowerCase()));
+        if (localOnlyUsers.length > 0) {
+          await pushAllUsersToCloud(state.cloud, localOnlyUsers).catch(() => {});
+        }
 
-      if (state.session.authenticated && state.session.email) {
-        const syncedSelf = mergedByEmail.get(state.session.email.toLowerCase());
-        if (syncedSelf) {
-          state.session.fullName = syncedSelf.fullName;
-          state.session.position = syncedSelf.position;
-          state.session.role = syncedSelf.role;
-          state.session.unitId = syncedSelf.unitId || null;
-          saveSession(state.session);
+        const mergedByEmail = new Map();
+        state.users.forEach((u) => mergedByEmail.set(u.email.toLowerCase(), u));
+        cloudUsers.forEach((u) => mergedByEmail.set(u.email.toLowerCase(), u));
+        state.users = Array.from(mergedByEmail.values());
+        saveUsersLocal(state.users);
+
+        if (state.session.authenticated && state.session.email) {
+          const syncedSelf = mergedByEmail.get(state.session.email.toLowerCase());
+          if (syncedSelf) {
+            state.session.fullName = syncedSelf.fullName;
+            state.session.position = syncedSelf.position;
+            state.session.role = syncedSelf.role;
+            state.session.unitId = syncedSelf.unitId || null;
+            saveSession(state.session);
+          }
         }
       }
-    }
 
-    // 2. Segerak laporan bulanan (rekod paling terkini mengikut updatedAt diutamakan)
-    const cloudReports = await fetchReportsFromCloud(state.cloud);
-    const localUnsynced = {};
-    const mergedReports = { ...state.reports };
+      // 2. Segerak laporan bulanan (rekod paling terkini mengikut updatedAt diutamakan)
+      const cloudReports = await fetchReportsFromCloud(state.cloud);
+      const localUnsynced = {};
+      const mergedReports = { ...state.reports };
 
-    Object.entries(cloudReports).forEach(([key, cRep]) => {
-      const lRep = mergedReports[key];
-      if (!lRep) {
-        mergedReports[key] = cRep;
-      } else {
-        const cTime = new Date(cRep.updatedAt || 0).getTime();
-        const lTime = new Date(lRep.updatedAt || 0).getTime();
-        if (cTime >= lTime) {
+      Object.entries(cloudReports).forEach(([key, cRep]) => {
+        const lRep = mergedReports[key];
+        if (!lRep) {
           mergedReports[key] = cRep;
         } else {
-          localUnsynced[key] = lRep;
-        }
-      }
-    });
-
-    if (pushLocalIfNeeded) {
-      Object.entries(state.reports).forEach(([key, lRep]) => {
-        if (!cloudReports[key]) localUnsynced[key] = lRep;
-      });
-      if (Object.keys(localUnsynced).length > 0) {
-        await pushAllReportsToCloud(state.cloud, localUnsynced).catch(() => {});
-      }
-    }
-
-    state.reports = mergedReports;
-    saveReportsLocal(state.reports);
-
-    // 3. Segerak direktori & konfigurasi KPI setiap unit
-    const cloudUnits = await fetchUnitsConfigFromCloud(state.cloud);
-    if (cloudUnits) {
-      cloudUnits.forEach((cu) => {
-        const target = state.units.find((u) => u.id === cu.unit_id);
-        if (target) {
-          if (cu.head_name) target.headName = cu.head_name;
-          if (Array.isArray(cu.kpis_config) && cu.kpis_config.length > 0) {
-            target.kpis = cu.kpis_config;
+          const cTime = new Date(cRep.updatedAt || 0).getTime();
+          const lTime = new Date(lRep.updatedAt || 0).getTime();
+          if (cTime >= lTime) {
+            mergedReports[key] = cRep;
+          } else {
+            localUnsynced[key] = lRep;
           }
         }
       });
-      saveUnitsLocal(state.units);
-    }
 
-    state.cloud.lastSyncedAt = new Date().toISOString();
-    saveCloudConfig(state.cloud);
-    updateAuthEmptyNotice();
-    updateCloudStatusIndicators();
-    if (state.session.authenticated) {
-      renderAll({ skipUpdateForm });
+      if (pushLocalIfNeeded) {
+        Object.entries(state.reports).forEach(([key, lRep]) => {
+          if (!cloudReports[key]) localUnsynced[key] = lRep;
+        });
+        if (Object.keys(localUnsynced).length > 0) {
+          await pushAllReportsToCloud(state.cloud, localUnsynced).catch(() => {});
+        }
+      }
+
+      state.reports = mergedReports;
+      saveReportsLocal(state.reports);
+
+      // 3. Segerak direktori & konfigurasi KPI setiap unit
+      const cloudUnits = await fetchUnitsConfigFromCloud(state.cloud);
+      if (cloudUnits) {
+        cloudUnits.forEach((cu) => {
+          const target = state.units.find((u) => u.id === cu.unit_id);
+          if (target) {
+            if (cu.head_name) target.headName = cu.head_name;
+            if (Array.isArray(cu.kpis_config) && cu.kpis_config.length > 0) {
+              target.kpis = cu.kpis_config;
+            }
+          }
+        });
+        saveUnitsLocal(state.units);
+      }
+
+      state.cloud.lastSyncedAt = new Date().toISOString();
+      saveCloudConfig(state.cloud);
+      updateAuthEmptyNotice();
+      updateCloudStatusIndicators();
+
+      // Jika di muka depan & akaun ditemui dari awan dan pengguna belum menaip borang daftar, tunjuk tab Log Masuk
+      if (!state.session.authenticated && state.users.length > 0) {
+        const regName = document.getElementById("regFullNameInput")?.value.trim();
+        const regEmail = document.getElementById("regEmailInput")?.value.trim();
+        if (!regName && !regEmail) {
+          switchAuthTab("login");
+        }
+      }
+
+      if (state.session.authenticated) {
+        renderAll({ skipUpdateForm });
+      }
+      if (!silent) showToast("Data & akaun terkini berjaya disegerakkan dari Supabase.", "success");
+    } catch (err) {
+      if (!silent) showToast(err.message, "error");
+    } finally {
+      activeSyncPromise = null;
     }
-    if (!silent) showToast("Data & akaun terkini berjaya disegerakkan dari Supabase.", "success");
-  } catch (err) {
-    if (!silent) showToast(err.message, "error");
-  } finally {
-    isSyncingCloud = false;
-  }
+  })();
+
+  await activeSyncPromise;
 }
 
 /* =========================================================
@@ -1795,8 +1815,12 @@ function applyAuthGateState() {
 
 function switchAuthTab(tabName) {
   const isLogin = tabName === "login";
-  document.getElementById("tabLoginBtn").classList.toggle("active", isLogin);
-  document.getElementById("tabRegisterBtn").classList.toggle("active", !isLogin);
+  const loginTab = document.getElementById("tabLoginBtn");
+  const regTab = document.getElementById("tabRegisterBtn");
+  loginTab.classList.toggle("active", isLogin);
+  regTab.classList.toggle("active", !isLogin);
+  loginTab.setAttribute("aria-selected", String(isLogin));
+  regTab.setAttribute("aria-selected", String(!isLogin));
   document.getElementById("authLoginForm").classList.toggle("hidden", !isLogin);
   document.getElementById("authRegisterForm").classList.toggle("hidden", isLogin);
   document.getElementById("loginErrorMsg").classList.add("hidden");
@@ -1848,6 +1872,7 @@ function bindAuthEvents() {
   document.getElementById("authRegisterForm").addEventListener("submit", async (e) => {
     e.preventDefault();
     const errEl = document.getElementById("registerErrorMsg");
+    const submitBtn = e.target.querySelector('button[type="submit"]');
     errEl.classList.add("hidden");
 
     const role = regRoleSel.value;
@@ -1874,117 +1899,173 @@ function bindAuthEvents() {
       return;
     }
 
-    if (state.cloud.enabled && state.cloud.url && state.cloud.anonKey) {
-      await syncCloudData({ silent: true });
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.textContent = "Sedang mendaftar...";
     }
 
-    const exists = state.users.some((u) => u.email.toLowerCase() === email);
-    if (exists) {
-      errEl.textContent = "E-mel / ID Pengguna ini telah didaftarkan. Sila log masuk.";
-      errEl.classList.remove("hidden");
-      return;
-    }
+    try {
+      if (state.cloud.enabled && state.cloud.url && state.cloud.anonKey) {
+        await syncCloudData({ silent: true });
+        const cloudMatch = await fetchUserByEmailFromCloud(state.cloud, email).catch(() => null);
+        if (cloudMatch && !state.users.some((u) => u.email.toLowerCase() === email)) {
+          state.users.push(cloudMatch);
+          saveUsersLocal(state.users);
+        }
+      }
 
-    const passwordHash = await hashPassword(password);
-    const newUser = {
-      id: `usr_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-      email,
-      fullName,
-      position: position || (role === "unit" ? getUnitById(unitId).headTitle : "Pengurusan Tertinggi"),
-      role,
-      unitId,
-      passwordHash,
-      createdAt: new Date().toISOString(),
-    };
-
-    if (state.cloud.enabled && state.cloud.url && state.cloud.anonKey) {
-      try {
-        await upsertUserToCloud(state.cloud, newUser);
-      } catch (err) {
-        errEl.textContent = err.message;
+      const exists = state.users.some((u) => u.email.toLowerCase() === email);
+      if (exists) {
+        errEl.textContent = "E-mel / ID Pengguna ini telah didaftarkan. Sila log masuk di tab Log Masuk.";
         errEl.classList.remove("hidden");
         return;
       }
-    }
 
-    state.users.push(newUser);
-    saveUsersLocal(state.users);
+      const passwordHash = await hashPassword(password);
+      const newUser = {
+        id: `usr_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        email,
+        fullName,
+        position: position || (role === "unit" ? getUnitById(unitId).headTitle : "Pengurusan Tertinggi"),
+        role,
+        unitId,
+        passwordHash,
+        createdAt: new Date().toISOString(),
+      };
 
-    if (role === "unit" && unitId) {
-      const unit = getUnitById(unitId);
-      unit.headName = fullName;
-      saveUnitsLocal(state.units);
       if (state.cloud.enabled && state.cloud.url && state.cloud.anonKey) {
-        await upsertUnitConfigToCloud(state.cloud, unit).catch(() => {});
+        await upsertUserToCloud(state.cloud, newUser);
+      }
+
+      state.users.push(newUser);
+      saveUsersLocal(state.users);
+
+      if (role === "unit" && unitId) {
+        const unit = getUnitById(unitId);
+        unit.headName = fullName;
+        saveUnitsLocal(state.units);
+        if (state.cloud.enabled && state.cloud.url && state.cloud.anonKey) {
+          await upsertUnitConfigToCloud(state.cloud, unit).catch(() => {});
+        }
+      }
+
+      state.session = {
+        authenticated: true,
+        userId: newUser.id,
+        fullName: newUser.fullName,
+        email: newUser.email,
+        position: newUser.position,
+        role: newUser.role,
+        unitId: newUser.unitId,
+      };
+      if (newUser.role === "unit" && newUser.unitId) {
+        state.editingUnitId = newUser.unitId;
+      }
+      saveSession(state.session);
+
+      document.getElementById("authRegisterForm").reset();
+      regUnitGroup.classList.remove("hidden");
+      switchView("overview");
+      applyAuthGateState();
+      showToast(`Pendaftaran berjaya! Selamat datang, ${newUser.fullName}.`, "success");
+    } catch (err) {
+      errEl.textContent = err.message || "Gagal mendaftar pengguna.";
+      errEl.classList.remove("hidden");
+    } finally {
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = "Daftar Pengguna & Masuk";
       }
     }
-
-    state.session = {
-      authenticated: true,
-      userId: newUser.id,
-      fullName: newUser.fullName,
-      email: newUser.email,
-      position: newUser.position,
-      role: newUser.role,
-      unitId: newUser.unitId,
-    };
-    if (newUser.role === "unit" && newUser.unitId) {
-      state.editingUnitId = newUser.unitId;
-    }
-    saveSession(state.session);
-
-    document.getElementById("authRegisterForm").reset();
-    regUnitGroup.classList.remove("hidden");
-    switchView("overview");
-    applyAuthGateState();
-    showToast(`Pendaftaran berjaya! Selamat datang, ${newUser.fullName}.`, "success");
   });
 
   // Log Masuk Pengguna
   document.getElementById("authLoginForm").addEventListener("submit", async (e) => {
     e.preventDefault();
     const errEl = document.getElementById("loginErrorMsg");
+    const submitBtn = e.target.querySelector('button[type="submit"]');
     errEl.classList.add("hidden");
 
     const email = document.getElementById("loginEmailInput").value.trim().toLowerCase();
     const password = document.getElementById("loginPasswordInput").value;
 
-    if (state.cloud.enabled && state.cloud.url && state.cloud.anonKey) {
-      await syncCloudData({ silent: true });
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.textContent = "Sedang menyemak...";
     }
 
-    const user = state.users.find((u) => u.email.toLowerCase() === email);
-    if (!user) {
-      errEl.textContent = "Akaun tidak ditemui. Sila semak E-mel / ID atau daftar pengguna baharu.";
+    try {
+      const isCloudReady = Boolean(state.cloud.enabled && state.cloud.url && state.cloud.anonKey);
+      if (isCloudReady) {
+        await syncCloudData({ silent: true });
+      }
+
+      let user = state.users.find((u) => u.email.trim().toLowerCase() === email);
+      if (!user && isCloudReady) {
+        user = await fetchUserByEmailFromCloud(state.cloud, email);
+        if (user) {
+          state.users.push(user);
+          saveUsersLocal(state.users);
+        }
+      }
+
+      if (!user) {
+        if (!isCloudReady) {
+          errEl.innerHTML =
+            "Akaun tidak ditemui dalam pelayar ini. Jika anda telah mendaftar pada peranti/pelayar lain, sila klik <strong>Sambung Pangkalan Data Online (Supabase)</strong> di bawah dahulu.";
+          document.getElementById("authCloudPanel").classList.remove("hidden");
+          document.getElementById("authSupabaseUrl").value = state.cloud.url || "";
+          document.getElementById("authSupabaseKey").value = state.cloud.anonKey || "";
+        } else {
+          errEl.textContent = "Akaun tidak ditemui. Sila semak E-mel / ID atau daftar pengguna baharu.";
+        }
+        errEl.classList.remove("hidden");
+        return;
+      }
+
+      const check = await verifyPassword(password, user.passwordHash);
+      if (!check.valid) {
+        errEl.textContent = "Kata laluan tidak tepat. Sila semak semula kata laluan anda.";
+        errEl.classList.remove("hidden");
+        return;
+      }
+
+      // Naik taraf hash lama (jika didaftarkan dari file:// sebelum ini) ke SHA-256 standard secara senyap
+      if (check.needsUpgrade && check.newHash) {
+        user.passwordHash = check.newHash;
+        saveUsersLocal(state.users);
+        if (isCloudReady) {
+          await upsertUserToCloud(state.cloud, user).catch(() => {});
+        }
+      }
+
+      state.session = {
+        authenticated: true,
+        userId: user.id,
+        fullName: user.fullName,
+        email: user.email,
+        position: user.position,
+        role: user.role,
+        unitId: user.unitId || null,
+      };
+      if (user.role === "unit" && user.unitId) {
+        state.editingUnitId = user.unitId;
+      }
+      saveSession(state.session);
+
+      document.getElementById("authLoginForm").reset();
+      switchView("overview");
+      applyAuthGateState();
+      showToast(`Log masuk berjaya. Selamat datang, ${user.fullName}.`, "success");
+    } catch (err) {
+      errEl.textContent = err.message || "Gagal menyemak log masuk. Sila semak sambungan internet / Supabase.";
       errEl.classList.remove("hidden");
-      return;
+    } finally {
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = "Log Masuk ke Dashboard";
+      }
     }
-
-    const enteredHash = await hashPassword(password);
-    if (enteredHash !== user.passwordHash) {
-      errEl.textContent = "Kata laluan tidak tepat.";
-      errEl.classList.remove("hidden");
-      return;
-    }
-
-    state.session = {
-      authenticated: true,
-      userId: user.id,
-      fullName: user.fullName,
-      email: user.email,
-      position: user.position,
-      role: user.role,
-      unitId: user.unitId || null,
-    };
-    if (user.role === "unit" && user.unitId) {
-      state.editingUnitId = user.unitId;
-    }
-    saveSession(state.session);
-
-    document.getElementById("authLoginForm").reset();
-    switchView("overview");
-    applyAuthGateState();
-    showToast(`Log masuk berjaya. Selamat datang, ${user.fullName}.`, "success");
   });
 
   // Log Keluar
