@@ -1638,6 +1638,60 @@ h1, h2, h3, p {
   }
 }
 
+/* ================= STATUS AKSES ONLINE & AUTO-SEGERAK ================= */
+.cloud-status-banner {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 9px 12px;
+  border-radius: 9px;
+  line-height: 1.45;
+}
+
+.cloud-status-banner.cloud-status-online {
+  background: var(--info-soft);
+  border: 1px solid #93c5fd;
+  color: #1e3a8a;
+}
+
+.cloud-status-banner.cloud-status-local {
+  background: var(--gold-soft);
+  border: 1px solid var(--gold-border);
+  color: var(--gold-dark);
+}
+
+.cloud-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-alt);
+  color: var(--text-muted);
+}
+
+.cloud-pill-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--gold);
+}
+
+.cloud-pill.cloud-pill-online {
+  background: var(--info-soft);
+  border-color: #93c5fd;
+  color: #1e3a8a;
+}
+
+.cloud-pill.cloud-pill-online .cloud-pill-dot {
+  background: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.2);
+}
+
 /* ================= RESPONSIF ================= */
 .mobile-only {
   display: none;

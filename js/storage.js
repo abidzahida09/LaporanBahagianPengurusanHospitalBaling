@@ -81,6 +81,39 @@
     return `fb_${(h1 >>> 0).toString(16)}_${(h2 >>> 0).toString(16)}`;
   }
 
+  function extractCloudFromLocation() {
+    try {
+      const hash = window.location.hash || "";
+      const search = window.location.search || "";
+      let encoded = "";
+      if (hash.includes("sb=")) {
+        const m = hash.match(/sb=([^&]+)/);
+        if (m) encoded = decodeURIComponent(m[1]);
+      } else if (search.includes("sb=")) {
+        const params = new URLSearchParams(search);
+        encoded = params.get("sb") || "";
+      }
+      if (!encoded) return null;
+      const jsonStr = decodeURIComponent(escape(atob(encoded)));
+      const parsed = JSON.parse(jsonStr);
+      if (parsed && parsed.u && parsed.k) {
+        if (window.history && window.history.replaceState) {
+          const cleanUrl = `${window.location.pathname}${window.location.search.replace(/([?&])sb=[^&]*(&?)/, (_, p1, p2) => (p2 ? p1 : "")).replace(/[?&]$/, "")}`;
+          window.history.replaceState(null, "", cleanUrl || window.location.pathname);
+        }
+        return {
+          enabled: true,
+          url: normalizeUrl(parsed.u),
+          anonKey: String(parsed.k).trim(),
+          lastSyncedAt: null,
+        };
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  }
+
   function loadLocalState() {
     const reports = safeParse(lsGet(KEYS.REPORTS), {});
 
@@ -99,11 +132,17 @@
       anonKey: cfg.SUPABASE_ANON_KEY || "",
       lastSyncedAt: null,
     };
-    const cloud = safeParse(lsGet(KEYS.CLOUD), defaultCloud);
+    let cloud = safeParse(lsGet(KEYS.CLOUD), defaultCloud);
     if (!cloud.url && cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY) {
       cloud.url = cfg.SUPABASE_URL;
       cloud.anonKey = cfg.SUPABASE_ANON_KEY;
       cloud.enabled = true;
+    }
+
+    const fromUrl = extractCloudFromLocation();
+    if (fromUrl) {
+      cloud = fromUrl;
+      lsSet(KEYS.CLOUD, JSON.stringify(cloud));
     }
 
     const session = safeParse(lsGet(KEYS.SESSION), {
@@ -245,6 +284,33 @@
       throw new Error(`Gagal mendaftar akaun di Supabase (${res.status}): ${txt}`);
     }
     return true;
+  }
+
+  async function pushAllUsersToCloud(cloud, usersList) {
+    if (!Array.isArray(usersList) || usersList.length === 0) return 0;
+    const cleanUrl = normalizeUrl(cloud.url);
+    const rows = usersList.map((user) => ({
+      user_id: user.id,
+      email: user.email,
+      full_name: user.fullName,
+      position: user.position || "",
+      role: user.role,
+      unit_id: user.unitId || null,
+      password_hash: user.passwordHash,
+      created_at: user.createdAt || new Date().toISOString(),
+    }));
+    const res = await fetch(`${cleanUrl}/rest/v1/app_users?on_conflict=email`, {
+      method: "POST",
+      headers: supabaseHeaders(cloud.anonKey, {
+        Prefer: "resolution=merge-duplicates",
+      }),
+      body: JSON.stringify(rows),
+    });
+    if (!res.ok) {
+      const txt = await res.text();
+      throw new Error(`Gagal menyegerak akaun ke awan (${res.status}): ${txt}`);
+    }
+    return rows.length;
   }
 
   async function fetchReportsFromCloud(cloud) {
@@ -520,7 +586,45 @@
     URL.revokeObjectURL(url);
   }
 
+  function buildShareableCloudUrl(cloud) {
+    const cleanUrl = normalizeUrl(cloud.url);
+    const key = String(cloud.anonKey || "").trim();
+    if (!cleanUrl || !key) return "";
+    const payload = JSON.stringify({ u: cleanUrl, k: key });
+    const encoded = btoa(unescape(encodeURIComponent(payload)));
+    const base = `${window.location.origin}${window.location.pathname}`;
+    return `${base}#sb=${encodeURIComponent(encoded)}`;
+  }
+
+  function downloadConfigJsFile(cloud) {
+    const cleanUrl = normalizeUrl(cloud.url);
+    const key = String(cloud.anonKey || "").trim();
+    const content = `/**
+ * Konfigurasi Sambungan Online Automatik
+ * Muat naik fail ini ke folder js/config.js di GitHub agar semua pengguna terus bersambung ke awan.
+ */
+(function (HB) {
+  "use strict";
+
+  HB.Config = {
+    SUPABASE_URL: ${JSON.stringify(cleanUrl)},
+    SUPABASE_ANON_KEY: ${JSON.stringify(key)},
+  };
+})(window.HB = window.HB || {});
+`;
+    const blob = new Blob([content], { type: "application/javascript;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "config.js";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
+
   HB.Storage = {
+    KEYS,
     reportKey,
     hashPassword,
     loadLocalState,
@@ -533,11 +637,14 @@
     testSupabaseConnection,
     fetchUsersFromCloud,
     upsertUserToCloud,
+    pushAllUsersToCloud,
     fetchReportsFromCloud,
     upsertReportToCloud,
     pushAllReportsToCloud,
     fetchUnitsConfigFromCloud,
     upsertUnitConfigToCloud,
+    buildShareableCloudUrl,
+    downloadConfigJsFile,
     downloadMonthCsv,
     downloadBackupJson,
   };

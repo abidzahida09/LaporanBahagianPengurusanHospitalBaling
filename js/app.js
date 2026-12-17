@@ -10,6 +10,7 @@
   } = HB.Data;
 
   const {
+    KEYS,
     reportKey,
     hashPassword,
     loadLocalState,
@@ -22,11 +23,14 @@
     testSupabaseConnection,
     fetchUsersFromCloud,
     upsertUserToCloud,
+    pushAllUsersToCloud,
     fetchReportsFromCloud,
     upsertReportToCloud,
     pushAllReportsToCloud,
     fetchUnitsConfigFromCloud,
     upsertUnitConfigToCloud,
+    buildShareableCloudUrl,
+    downloadConfigJsFile,
     downloadMonthCsv,
     downloadBackupJson,
   } = HB.Storage;
@@ -159,6 +163,9 @@ function canEditUnit(unitId) {
 /* =========================================================
  * Permulaan & Pengikatan Acara
  * ========================================================= */
+let isSyncingCloud = false;
+let autoSyncTimerId = null;
+
 function init() {
   populatePeriodSelectors();
   bindNavigation();
@@ -167,12 +174,58 @@ function init() {
   bindModalEvents();
   bindAuthEvents();
   bindSettingsEvents();
+  setupLiveSyncListeners();
 
   if (state.cloud.enabled && state.cloud.url && state.cloud.anonKey) {
-    syncCloudData({ silent: true });
+    syncCloudData({ silent: true, pushLocalIfNeeded: true });
   }
 
   applyAuthGateState();
+}
+
+function setupLiveSyncListeners() {
+  if (autoSyncTimerId) clearInterval(autoSyncTimerId);
+
+  // Segerak automatik setiap 20 saat apabila sambungan online aktif
+  autoSyncTimerId = setInterval(() => {
+    if (
+      document.visibilityState === "visible" &&
+      state.cloud.enabled &&
+      state.cloud.url &&
+      state.cloud.anonKey
+    ) {
+      syncCloudData({ silent: true, skipUpdateForm: true });
+    }
+  }, 20000);
+
+  // Segerak segera apabila pengguna kembali ke tab/pelayar
+  const triggerForegroundSync = () => {
+    if (
+      document.visibilityState === "visible" &&
+      state.cloud.enabled &&
+      state.cloud.url &&
+      state.cloud.anonKey
+    ) {
+      syncCloudData({ silent: true, skipUpdateForm: true });
+    }
+  };
+  document.addEventListener("visibilitychange", triggerForegroundSync);
+  window.addEventListener("focus", triggerForegroundSync);
+
+  // Kemas kini segera jika tab lain dalam pelayar yang sama mengemaskini data/akaun
+  window.addEventListener("storage", (e) => {
+    if (!e.key || !Object.values(KEYS).includes(e.key)) return;
+    const latest = loadLocalState();
+    state.reports = latest.reports;
+    state.units = latest.units;
+    state.users = latest.users;
+    state.cloud = latest.cloud;
+    updateCloudStatusIndicators();
+    updateAuthEmptyNotice();
+    if (state.session.authenticated) {
+      renderAll({ skipUpdateForm: true });
+    }
+  });
 }
 
 function populatePeriodSelectors() {
@@ -266,7 +319,15 @@ function bindTopbarControls() {
   });
 
   document.getElementById("syncNowBtn").addEventListener("click", () => {
-    syncCloudData({ silent: false });
+    syncCloudData({ silent: false, pushLocalIfNeeded: true });
+  });
+
+  document.getElementById("cloudStatusPill").addEventListener("click", () => {
+    if (state.cloud.enabled && state.cloud.url) {
+      syncCloudData({ silent: false, pushLocalIfNeeded: true });
+    } else {
+      switchView("settings");
+    }
   });
 }
 
@@ -307,16 +368,44 @@ function renderSidebarMeta() {
   } else {
     syncBtn.classList.add("hidden");
   }
+  updateCloudStatusIndicators();
 }
 
-function renderAll() {
+function updateCloudStatusIndicators() {
+  const isOnline = Boolean(state.cloud.enabled && state.cloud.url && state.cloud.anonKey);
+  const lastSyncStr = state.cloud.lastSyncedAt ? formatDateTime(state.cloud.lastSyncedAt) : "Aktif";
+
+  const pill = document.getElementById("cloudStatusPill");
+  const pillTxt = document.getElementById("cloudStatusPillText");
+  if (pill && pillTxt) {
+    pill.className = `cloud-pill ${isOnline ? "cloud-pill-online" : "cloud-pill-local"}`;
+    pillTxt.textContent = isOnline ? "Online • Auto-Segerak" : "Mod Setempat (Peranti Ini)";
+  }
+
+  const onlineMsg = `<strong>Mod Online Aktif (Boleh Dibuka Di Mana-Mana):</strong> Semua akaun berdaftar dan data laporan disegerakkan ke Supabase secara automatik. (Segerak terakhir: ${esc(lastSyncStr)})`;
+  const localMsg = `<strong>Mod Pelayar Setempat Sahaja:</strong> Akaun & data kini hanya tersimpan di pelayar peranti ini. Sambungkan <strong>Supabase</strong> supaya semua Ketua Unit boleh mendaftar dan membuka data yang sama di mana-mana.`;
+
+  const authBanner = document.getElementById("authCloudStatusBanner");
+  if (authBanner) {
+    authBanner.className = `cloud-status-banner ${isOnline ? "cloud-status-online" : "cloud-status-local"}`;
+    authBanner.innerHTML = isOnline ? onlineMsg : localMsg;
+  }
+
+  const settingsBanner = document.getElementById("settingsCloudStatusBanner");
+  if (settingsBanner) {
+    settingsBanner.className = `cloud-status-banner ${isOnline ? "cloud-status-online" : "cloud-status-local"}`;
+    settingsBanner.innerHTML = isOnline ? onlineMsg : localMsg;
+  }
+}
+
+function renderAll(options = {}) {
   const periodLabel = `${MONTHS_MS[state.selectedMonth - 1]} ${state.selectedYear}`;
   document.getElementById("printPeriodMeta").textContent = `Tempoh Pelaporan: ${periodLabel}`;
   document.getElementById("overviewPeriodBadge").textContent = periodLabel;
 
   renderSidebarMeta();
   renderOverview();
-  if (state.activeView === "update") renderUpdateForm();
+  if (state.activeView === "update" && !options.skipUpdateForm) renderUpdateForm();
   if (state.activeView === "analytics") renderAnalyticsView();
   if (state.activeView === "settings") renderSettingsView();
 }
@@ -1388,8 +1477,8 @@ function bindSettingsEvents() {
         lastSyncedAt: new Date().toISOString(),
       };
       saveCloudConfig(state.cloud);
-      await syncCloudData({ silent: false });
-      showToast("Sambungan Supabase berjaya diaktifkan!", "success");
+      await syncCloudData({ silent: false, pushLocalIfNeeded: true });
+      showToast("Sambungan Supabase aktif! Akaun & data sedia dibuka di mana-mana.", "success");
     } catch (err) {
       showToast(err.message, "error");
     }
@@ -1404,23 +1493,56 @@ function bindSettingsEvents() {
     }
     try {
       const cfg = { enabled: true, url, anonKey, lastSyncedAt: new Date().toISOString() };
+      await testSupabaseConnection(url, anonKey);
+      const userCount = await pushAllUsersToCloud(cfg, state.users);
       const count = await pushAllReportsToCloud(cfg, state.reports);
       for (const u of state.units) {
         await upsertUnitConfigToCloud(cfg, u).catch(() => {});
       }
       state.cloud = cfg;
       saveCloudConfig(state.cloud);
-      renderSidebarMeta();
-      showToast(`${count} rekod laporan berjaya dimuat naik ke Supabase.`, "success");
+      renderAll({ skipUpdateForm: true });
+      showToast(`${userCount} akaun & ${count} laporan berjaya dimuat naik ke Supabase.`, "success");
     } catch (err) {
       showToast(err.message, "error");
     }
   });
 
+  document.getElementById("copyCloudShareLinkBtn").addEventListener("click", async () => {
+    const url = document.getElementById("supabaseUrlInput").value.trim() || state.cloud.url;
+    const anonKey = document.getElementById("supabaseKeyInput").value.trim() || state.cloud.anonKey;
+    if (!url || !anonKey) {
+      showToast("Sila masukkan URL dan Anon Key Supabase serta sambungkan dahulu.", "error");
+      return;
+    }
+    const shareUrl = buildShareableCloudUrl({ url, anonKey });
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(shareUrl);
+        showToast("Pautan akses online berjaya disalin! Kongsikan pautan ini kepada semua Ketua Unit.", "success");
+        return;
+      }
+    } catch {
+      // Jatuh ke prompt jika clipboard disekat
+    }
+    window.prompt("Salin pautan akses online ini untuk dikongsikan kepada semua Ketua Unit:", shareUrl);
+  });
+
+  document.getElementById("downloadConfigJsBtn").addEventListener("click", () => {
+    const url = document.getElementById("supabaseUrlInput").value.trim() || state.cloud.url;
+    const anonKey = document.getElementById("supabaseKeyInput").value.trim() || state.cloud.anonKey;
+    if (!url || !anonKey) {
+      showToast("Sila masukkan URL dan Anon Key Supabase dahulu sebelum memuat turun config.js.", "error");
+      return;
+    }
+    downloadConfigJsFile({ url, anonKey });
+    showToast("Fail config.js dimuat turun. Muat naik ke folder js/ di GitHub untuk sambungan automatik.", "success");
+  });
+
   document.getElementById("disconnectCloudBtn").addEventListener("click", () => {
     state.cloud.enabled = false;
     saveCloudConfig(state.cloud);
-    renderSidebarMeta();
+    renderAll({ skipUpdateForm: true });
     showToast("Dashboard ditukar kepada Mod Setempat.", "info");
   });
 
@@ -1486,6 +1608,7 @@ function bindSettingsEvents() {
 function renderSettingsView() {
   document.getElementById("supabaseUrlInput").value = state.cloud.url || "";
   document.getElementById("supabaseKeyInput").value = state.cloud.anonKey || "";
+  updateCloudStatusIndicators();
 
   const usersBody = document.getElementById("registeredUsersTableBody");
   if (state.users.length === 0) {
@@ -1527,23 +1650,72 @@ function renderSettingsView() {
     .join("");
 }
 
-async function syncCloudData({ silent }) {
+async function syncCloudData({ silent, pushLocalIfNeeded = false, skipUpdateForm = false } = {}) {
+  if (isSyncingCloud || !state.cloud.enabled || !state.cloud.url || !state.cloud.anonKey) {
+    return;
+  }
+  isSyncingCloud = true;
   try {
+    // 1. Segerak semua akaun berdaftar (dua hala supaya akaun sentiasa dikemaskini)
     const cloudUsers = await fetchUsersFromCloud(state.cloud);
-    if (Array.isArray(cloudUsers) && cloudUsers.length > 0) {
+    if (Array.isArray(cloudUsers)) {
+      const cloudEmails = new Set(cloudUsers.map((u) => u.email.toLowerCase()));
+      const localOnlyUsers = state.users.filter((u) => !cloudEmails.has(u.email.toLowerCase()));
+      if (localOnlyUsers.length > 0) {
+        await pushAllUsersToCloud(state.cloud, localOnlyUsers).catch(() => {});
+      }
+
       const mergedByEmail = new Map();
       state.users.forEach((u) => mergedByEmail.set(u.email.toLowerCase(), u));
       cloudUsers.forEach((u) => mergedByEmail.set(u.email.toLowerCase(), u));
       state.users = Array.from(mergedByEmail.values());
       saveUsersLocal(state.users);
+
+      if (state.session.authenticated && state.session.email) {
+        const syncedSelf = mergedByEmail.get(state.session.email.toLowerCase());
+        if (syncedSelf) {
+          state.session.fullName = syncedSelf.fullName;
+          state.session.position = syncedSelf.position;
+          state.session.role = syncedSelf.role;
+          state.session.unitId = syncedSelf.unitId || null;
+          saveSession(state.session);
+        }
+      }
     }
 
+    // 2. Segerak laporan bulanan (rekod paling terkini mengikut updatedAt diutamakan)
     const cloudReports = await fetchReportsFromCloud(state.cloud);
-    if (Object.keys(cloudReports).length > 0) {
-      state.reports = { ...state.reports, ...cloudReports };
-      saveReportsLocal(state.reports);
+    const localUnsynced = {};
+    const mergedReports = { ...state.reports };
+
+    Object.entries(cloudReports).forEach(([key, cRep]) => {
+      const lRep = mergedReports[key];
+      if (!lRep) {
+        mergedReports[key] = cRep;
+      } else {
+        const cTime = new Date(cRep.updatedAt || 0).getTime();
+        const lTime = new Date(lRep.updatedAt || 0).getTime();
+        if (cTime >= lTime) {
+          mergedReports[key] = cRep;
+        } else {
+          localUnsynced[key] = lRep;
+        }
+      }
+    });
+
+    if (pushLocalIfNeeded) {
+      Object.entries(state.reports).forEach(([key, lRep]) => {
+        if (!cloudReports[key]) localUnsynced[key] = lRep;
+      });
+      if (Object.keys(localUnsynced).length > 0) {
+        await pushAllReportsToCloud(state.cloud, localUnsynced).catch(() => {});
+      }
     }
 
+    state.reports = mergedReports;
+    saveReportsLocal(state.reports);
+
+    // 3. Segerak direktori & konfigurasi KPI setiap unit
     const cloudUnits = await fetchUnitsConfigFromCloud(state.cloud);
     if (cloudUnits) {
       cloudUnits.forEach((cu) => {
@@ -1561,12 +1733,15 @@ async function syncCloudData({ silent }) {
     state.cloud.lastSyncedAt = new Date().toISOString();
     saveCloudConfig(state.cloud);
     updateAuthEmptyNotice();
+    updateCloudStatusIndicators();
     if (state.session.authenticated) {
-      renderAll();
+      renderAll({ skipUpdateForm });
     }
     if (!silent) showToast("Data & akaun terkini berjaya disegerakkan dari Supabase.", "success");
   } catch (err) {
     if (!silent) showToast(err.message, "error");
+  } finally {
+    isSyncingCloud = false;
   }
 }
 
@@ -1603,6 +1778,7 @@ function applyAuthGateState() {
   if (!state.session.authenticated) {
     gate.classList.remove("hidden");
     appShell.classList.add("hidden");
+    updateCloudStatusIndicators();
     updateAuthEmptyNotice();
     if (state.users.length === 0) {
       switchAuthTab("register");
@@ -1661,8 +1837,8 @@ function bindAuthEvents() {
         lastSyncedAt: new Date().toISOString(),
       };
       saveCloudConfig(state.cloud);
-      await syncCloudData({ silent: false });
-      showToast("Berjaya disambung ke Supabase. Akaun berdaftar telah disegerakkan.", "success");
+      await syncCloudData({ silent: false, pushLocalIfNeeded: true });
+      showToast("Berjaya disambung ke Supabase. Semua akaun & data kini disegerakkan.", "success");
     } catch (err) {
       showToast(err.message, "error");
     }
